@@ -109,7 +109,10 @@ func (g *gate) Decide(
 	}
 	// The poster prints ITEM_ID: before it polls and DECISION: when it settles;
 	// both live on stdout and nowhere else, so this is the only place the pod log
-	// can carry the store item that answered the gate.
+	// can carry the store item that answered the gate. V0 on purpose: a permission
+	// decision is operator-relevant (who was allowed to run what) and the item id
+	// is the only log-side handle on it, so gating it behind V(N) would make the
+	// decision invisible at the default verbosity the pod runs at.
 	glog.Infof(
 		"attention gate %s completed; stdout: %s",
 		key,
