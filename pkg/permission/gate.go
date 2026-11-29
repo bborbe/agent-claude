@@ -87,11 +87,14 @@ func (g *gate) Decide(
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		// The poster writes its NO_DECISION: / FAILED: reason to stdout, so a
+		// stderr-only warning reports an empty reason and costs a probe round.
 		glog.Warningf(
-			"attention gate %s did not complete: %v; stderr: %s",
+			"attention gate %s did not complete: %v; stderr: %s; stdout: %s",
 			key,
 			err,
 			strings.TrimSpace(stderr.String()),
+			strings.TrimSpace(stdout.String()),
 		)
 		return denied()
 	}
@@ -104,6 +107,17 @@ func (g *gate) Decide(
 		)
 		return denied()
 	}
+	// The poster prints ITEM_ID: before it polls and DECISION: when it settles;
+	// both live on stdout and nowhere else, so this is the only place the pod log
+	// can carry the store item that answered the gate. V0 on purpose: a permission
+	// decision is operator-relevant (who was allowed to run what) and the item id
+	// is the only log-side handle on it, so gating it behind V(N) would make the
+	// decision invisible at the default verbosity the pod runs at.
+	glog.Infof(
+		"attention gate %s completed; stdout: %s",
+		key,
+		strings.TrimSpace(stdout.String()),
+	)
 	return decision
 }
 

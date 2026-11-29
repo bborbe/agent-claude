@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+- fix(gate): log the attention poster's stdout when a gate does not complete. The poster writes its `NO_DECISION:` / `FAILED:` reason to stdout while the gate logged only stderr, so every failed gate read as `exit status 1; stderr: ` with the reason discarded; the warning now carries both streams, and a completed gate logs the `ITEM_ID:` / `DECISION:` lines it parses. Diagnostics only — no behaviour change.
+
 ## v0.29.3
 
 - chore: remove stale vulnerability ignore IDs that no longer apply (govulncheck, trivy)
