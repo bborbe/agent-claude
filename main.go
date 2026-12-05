@@ -449,14 +449,11 @@ func (a *application) runService(
 	// /permission route and answerable from outside the pod.
 	permissions := interactive.NewPermissionRegistry()
 
-	// A gate raised by an A2A turn is published to the attention store and answered
-	// there by the operator; every other request keeps resolving through the
-	// registry above, which is what the pod's own /permission route serves. The
-	// registry instance is unchanged and still shared with the endpoint.
-	decider := permission.NewDecider(
-		permissions,
-		permission.NewGate(permission.PosterPath, gateProducerID(a)),
-	)
+	// Every request — one raised by an A2A turn and one raised by a /prompt turn
+	// alike — resolves through the registry above, which is what the pod's own
+	// /permission route serves. The registry instance is unchanged and still
+	// shared with the endpoint.
+	decider := permission.NewDecider(permissions)
 
 	// The clock is created once here and shared by the activity recorder and the
 	// heartbeat writer, so a session's activity and its entry's stamp come from the
@@ -494,20 +491,6 @@ func (a *application) runService(
 		return interactiveService.Run(ctx)
 	}
 	return run.CancelOnFirstFinish(ctx, publisher.Run, interactiveService.Run)
-}
-
-// gateProducerID is the producer a permission gate is posted to the attention
-// store under: the pod's own name, so the board attributes a gate to the worker
-// that raised it and two pods never share one producer. A pod always has a
-// hostname; the agent name is the fallback for the case where it does not, and the
-// service-mode guard has already established that the agent name is non-empty.
-func gateProducerID(a *application) string {
-	hostname, err := os.Hostname()
-	if err != nil {
-		glog.Warningf("permission gate producer falls back to agent name: %v", err)
-		return a.A2AAgentName
-	}
-	return hostname
 }
 
 // newInteractiveService builds the interactive HTTP surface from the application's
