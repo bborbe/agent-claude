@@ -12,11 +12,12 @@ the pod-side halves and ship in the image. If the two disagree, the scripts are
 the source of truth for the pod and this file is wrong.
 
 The pod reaches the store **through `pod-attention.py`**, never through Go code.
-`pkg/permission`'s gate shells out to the installed poster rather than
-reimplementing the store protocol: the poster already encodes the `permission`
-class, the `dedup_key` keying and the provenance rule, and a second
-implementation would be a second thing to keep in step. Nothing in this
-repository talks to the store directly.
+The poster is used only by `pod-attention.py ask`, which raises a `message`-class
+item; `pkg/permission` no longer shells out to it. A permission gate raised by an
+A2A turn now parks in the pod's own in-process permission registry and is
+answered by `POST /permission`, the same route a `/prompt` gate uses, so the
+`permission` path produces no store traffic. Nothing in this repository talks to
+the store directly.
 
 ## Classes
 
@@ -74,9 +75,10 @@ they govern different classes.
 The store keys items by `dedup_key`. Two items must therefore never share one: a
 key shared with another item hands this caller the other, already-answered item.
 A second gate raised while one is open on the same producer gets its own item and
-its own answer; neither inherits the other's decision. `pkg/permission`'s gate
-mints a key from a process nonce plus an in-process counter, so the keys are
-unique across both gates in one process and gates across restarts.
+its own answer; neither inherits the other's decision. The caller of
+`pod-attention.py gate` must mint a fresh key for every item — a process nonce
+plus a counter is enough to keep keys unique within a process and across
+restarts.
 
 ## Polling an item
 
@@ -142,6 +144,7 @@ Any error, malformed response or deadline prints `NO_DECISION:` and exits
 non-zero **without** a verdict, so the gate stays for whatever fallback the pod
 has. A default of allow would release a gate nobody approved; a default of deny
 would refuse one nobody refused. Neither is safe to assume, so the poster has no
-default — it never returns a decision it did not read. `pkg/permission`'s gate
-inherits that rule: a poster that fails, refuses or prints no parsable verdict
-denies, and an unanswered gate denies at its deadline rather than being released.
+default — it never returns a decision it did not read. `pkg/permission` no
+longer uses the poster, but it keeps the same fail-closed rule: an unanswered
+request in the pod's own registry denies at its deadline rather than being
+released.

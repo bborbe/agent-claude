@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+- fix: An A2A worker's permission gate now parks in the service's in-process permission registry and is answered via `POST /permission`, instead of posting to an external attention store with no reader.
+
 ## v0.29.5
 
 - chore: update github.com/a2aproject/a2a-go/v2 to v2.9.0, github.com/bborbe/agent to v0.150.0, github.com/bborbe/argument/v2 to v2.13.14, github.com/bborbe/cqrs to v0.6.18, github.com/bborbe/errors to v1.7.1, github.com/bborbe/k8s to v1.17.0, github.com/bborbe/kafka to v1.30.5, github.com/bborbe/run to v1.13.0, github.com/bborbe/sentry to v1.11.1, github.com/bborbe/service to v1.12.2, github.com/bborbe/time to v1.27.30, github.com/bborbe/vault-cli to v0.203.1, github.com/onsi/ginkgo/v2 to v2.35.0
