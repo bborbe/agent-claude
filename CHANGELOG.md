@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## Unreleased
+## v0.29.6
 
 - fix: An A2A worker's permission gate now parks in the service's in-process permission registry and is answered via `POST /permission`, instead of posting to an external attention store with no reader.
 
