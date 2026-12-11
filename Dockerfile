@@ -17,14 +17,34 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s" -a -installsuffix 
 # Pinned to a released tag rather than `@latest`: an unpinned fetch would let the
 # wrapper's spawn protocol change under an image recorded as evidence.
 #
-# ⚠️ Bump CLAUDE_WRAPPER_VERSION to the tag cut from the change that added
-# `allowed_tools` to the wrapper's spawn options. An older version still builds,
-# but a switched task-mode job would have no way to carry its tool allowlist and,
-# under dontAsk, would refuse every tool.
-ARG CLAUDE_WRAPPER_VERSION=v0.446.1
-RUN CGO_ENABLED=0 GOOS=linux GOBIN=/out \
-      go install github.com/bborbe/claude-wrapper@${CLAUDE_WRAPPER_VERSION} \
- && test -x /out/claude-wrapper
+# ⚠️ Installed from the goreleaser RELEASE ASSET, not `go install`, and both halves
+# of that are load-bearing:
+#   1. The wrapper's source moved into bborbe/claude-supervisor; the archived
+#      bborbe/claude-wrapper repo stops at v0.94.6 and never carried the
+#      `allowed_tools` spawn option this image depends on.
+#   2. `go install github.com/bborbe/claude-supervisor@<any tag>` FAILS: the module
+#      zip is rejected because a testdata path contains an apostrophe
+#      ("invalid char '\''" — testdata/sweepgate/apostrophe/…), so the module is
+#      unfetchable by the Go toolchain at every tag. Verified 2026-12-11.
+# The release asset is the binary the project actually ships, and its checksum is
+# verified here so the image cannot silently carry a different one. The binary is
+# statically linked (goreleaser `env: CGO_ENABLED=0`).
+#
+# ⚠️ The version must be ≥ v0.450.3 — the tag that added `allowed_tools`. An older
+# version still runs, but a switched task-mode job would have no way to carry its
+# tool allowlist and, under dontAsk, would refuse every tool.
+ARG CLAUDE_WRAPPER_VERSION=v0.450.5
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    base="https://github.com/bborbe/claude-supervisor/releases/download/${CLAUDE_WRAPPER_VERSION}"; \
+    curl -sSfL -o /tmp/claude-wrapper_linux_amd64.tar.gz "${base}/claude-wrapper_linux_amd64.tar.gz"; \
+    curl -sSfL -o /tmp/checksums.txt "${base}/checksums.txt"; \
+    cd /tmp; \
+    grep -F '  claude-wrapper_linux_amd64.tar.gz' checksums.txt | sha256sum -c -; \
+    mkdir -p /out; \
+    tar -xzf claude-wrapper_linux_amd64.tar.gz -C /out claude-wrapper; \
+    test -x /out/claude-wrapper
 CMD ["/bin/bash"]
 
 FROM ${DOCKER_REGISTRY}/alpine:3.23 AS alpine

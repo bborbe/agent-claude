@@ -8,7 +8,7 @@ tool (
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
-	github.com/bborbe/agent v0.151.0
+	github.com/bborbe/agent v0.151.1-0.20261211170421-419b15c36f64
 	github.com/bborbe/argument/v2 v2.13.15
 	github.com/bborbe/cqrs v0.6.19
 	github.com/bborbe/errors v1.7.2
