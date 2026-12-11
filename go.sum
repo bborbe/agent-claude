@@ -6,6 +6,8 @@ github.com/a2aproject/a2a-go/v2 v2.9.0 h1:BmpIVxF1UrB6mmWj1Mg3nFujvLDPWhs8rGEf9Q
 github.com/a2aproject/a2a-go/v2 v2.9.0/go.mod h1:UrxIRm1qmHm1kDoEk5PXRHc+4WGw0OEnZFuavMOH+24=
 github.com/bborbe/agent v0.151.1-0.20261211170421-419b15c36f64 h1:hmh+BkEDRIm6h+MNs+AiLrfxMddsnm4d100BtRwu7FY=
 github.com/bborbe/agent v0.151.1-0.20261211170421-419b15c36f64/go.mod h1:X1+RpuSOdzSA4KCbZWZlhqf3WYPLKWeCI0k6Swbq/YQ=
+github.com/bborbe/agent v0.152.0 h1:zKqoxmLCQPcAkDK9POnmUbS35T6RjSA6s6VnjmfD91M=
+github.com/bborbe/agent v0.152.0/go.mod h1:X1+RpuSOdzSA4KCbZWZlhqf3WYPLKWeCI0k6Swbq/YQ=
 github.com/bborbe/argument/v2 v2.13.15 h1:SFWDInjN3p8v5wZkJPIsKVZhdWiPovoIUYZf8oynRYs=
 github.com/bborbe/argument/v2 v2.13.15/go.mod h1:Tbb90jxnuVg0VrAcN2bHPNv+2x3SamaNOVyYWT67+Yg=
 github.com/bborbe/boltkv v1.17.0 h1:IRfO5oBznAuGzVYz7HrJjPPKWuUj4Df0yLcI9/ZL+jw=
