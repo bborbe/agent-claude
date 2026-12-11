@@ -863,6 +863,105 @@ var _ = Describe("application.Run nil result", func() {
 	})
 })
 
+// The provider choice is the whole point of the CLAUDE_WRAPPER_URL switch, and it
+// is a config-based seam, so both arms are asserted here rather than left to the
+// image. Each spec stubs BOTH package-level seams: stubbing only the expected one
+// would let the other arm pass silently.
+var _ = Describe("application.newAgentProvider", func() {
+	var originalCreateAgentProvider func(
+		claudelib.ClaudeConfigDir,
+		claudelib.AgentDir,
+		claudelib.AllowedTools,
+		claudelib.ClaudeModel,
+		map[string]string,
+		claudelib.SessionID,
+		map[string]string,
+	) agentlib.AgentProvider
+	var originalCreateWrapperAgentProvider func(
+		string,
+		claudelib.ClaudeConfigDir,
+		claudelib.AgentDir,
+		claudelib.AllowedTools,
+		claudelib.ClaudeModel,
+		map[string]string,
+		map[string]string,
+	) agentlib.AgentProvider
+
+	BeforeEach(func() {
+		originalCreateAgentProvider = createAgentProvider
+		originalCreateWrapperAgentProvider = createWrapperAgentProvider
+		DeferCleanup(func() {
+			createAgentProvider = originalCreateAgentProvider
+			createWrapperAgentProvider = originalCreateWrapperAgentProvider
+		})
+	})
+
+	It("keeps the direct provider when no wrapper URL is configured", func() {
+		direct := &agentmocks.AgentAgentProvider{}
+		createAgentProvider = func(
+			_ claudelib.ClaudeConfigDir,
+			_ claudelib.AgentDir,
+			_ claudelib.AllowedTools,
+			_ claudelib.ClaudeModel,
+			_ map[string]string,
+			_ claudelib.SessionID,
+			_ map[string]string,
+		) agentlib.AgentProvider {
+			return direct
+		}
+		createWrapperAgentProvider = func(
+			_ string,
+			_ claudelib.ClaudeConfigDir,
+			_ claudelib.AgentDir,
+			_ claudelib.AllowedTools,
+			_ claudelib.ClaudeModel,
+			_ map[string]string,
+			_ map[string]string,
+		) agentlib.AgentProvider {
+			Fail("the wrapper provider must not be built when CLAUDE_WRAPPER_URL is empty")
+			return nil
+		}
+
+		app := &application{}
+
+		Expect(app.newAgentProvider(nil)).To(BeIdenticalTo(direct))
+	})
+
+	It("builds the wrapper provider, at the configured URL, when one is set", func() {
+		wrapped := &agentmocks.AgentAgentProvider{}
+		var gotURL string
+		createAgentProvider = func(
+			_ claudelib.ClaudeConfigDir,
+			_ claudelib.AgentDir,
+			_ claudelib.AllowedTools,
+			_ claudelib.ClaudeModel,
+			_ map[string]string,
+			_ claudelib.SessionID,
+			_ map[string]string,
+		) agentlib.AgentProvider {
+			Fail("the direct provider must not be built when CLAUDE_WRAPPER_URL is set")
+			return nil
+		}
+		createWrapperAgentProvider = func(
+			wrapperURL string,
+			_ claudelib.ClaudeConfigDir,
+			_ claudelib.AgentDir,
+			_ claudelib.AllowedTools,
+			_ claudelib.ClaudeModel,
+			_ map[string]string,
+			_ map[string]string,
+		) agentlib.AgentProvider {
+			gotURL = wrapperURL
+			return wrapped
+		}
+
+		app := &application{ClaudeWrapperURL: "http://127.0.0.1:18090"}
+
+		Expect(app.newAgentProvider(nil)).To(BeIdenticalTo(wrapped))
+		Expect(gotURL).To(Equal("http://127.0.0.1:18090"))
+	})
+})
+
 var _ = Describe("inClusterNamespace", func() {
 	It("reads the namespace and trims the trailing newline", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "namespace")
