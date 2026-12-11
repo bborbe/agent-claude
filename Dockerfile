@@ -9,6 +9,22 @@ WORKDIR /workspace
 # cache when it is not — which is the state of every cluster clone. `make check-go-mod`
 # still vendors the local arm's tree, so a local build keeps using it.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s" -a -installsuffix cgo -o /main
+# ── claude-wrapper ───────────────────────────────────────────────────────────
+# The pod-local daemon a task-mode job routes its Claude child through, so the
+# job's session is wrapper-hosted and its state is readable from the wrapper
+# instead of inferred from a transcript.
+#
+# Pinned to a released tag rather than `@latest`: an unpinned fetch would let the
+# wrapper's spawn protocol change under an image recorded as evidence.
+#
+# ⚠️ Bump CLAUDE_WRAPPER_VERSION to the tag cut from the change that added
+# `allowed_tools` to the wrapper's spawn options. An older version still builds,
+# but a switched task-mode job would have no way to carry its tool allowlist and,
+# under dontAsk, would refuse every tool.
+ARG CLAUDE_WRAPPER_VERSION=v0.446.1
+RUN CGO_ENABLED=0 GOOS=linux GOBIN=/out \
+      go install github.com/bborbe/claude-wrapper@${CLAUDE_WRAPPER_VERSION} \
+ && test -x /out/claude-wrapper
 CMD ["/bin/bash"]
 
 FROM ${DOCKER_REGISTRY}/alpine:3.23 AS alpine
@@ -45,6 +61,11 @@ ARG BUILD_GIT_COMMIT=none
 ARG BUILD_DATE=unknown
 LABEL org.opencontainers.image.version="${BUILD_GIT_VERSION}"
 COPY --from=build /main /main
+# The pod-local wrapper a task-mode job talks to on loopback. It is started by
+# entrypoint.sh only when CLAUDE_WRAPPER_URL is set, so an unswitched agent keeps
+# today's direct `claude` exec and pays nothing for the binary.
+COPY --from=build /out/claude-wrapper /usr/local/bin/claude-wrapper
+RUN test -x /usr/local/bin/claude-wrapper
 COPY agent/ /agent/
 # The pod-side attention poster and the sibling it loads by path, vendored verbatim
 # from bborbe/claude-supervisor `scripts/`. It is how a cluster worker raises a

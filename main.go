@@ -79,6 +79,13 @@ type application struct {
 	// Allowed tools (comma-separated)
 	AllowedToolsRaw string `required:"false" arg:"allowed-tools" env:"ALLOWED_TOOLS" usage:"Comma-separated list of allowed tools"`
 
+	// ClaudeWrapperURL, when set, routes the task-mode Claude child through a
+	// claude-wrapper daemon at this base URL instead of exec'ing `claude`
+	// directly. The job pod runs the wrapper on loopback (127.0.0.1:18090), so
+	// the child is wrapper-hosted and its state is readable from the wrapper.
+	// Empty keeps today's direct-exec path unchanged.
+	ClaudeWrapperURL string `required:"false" arg:"claude-wrapper-url" env:"CLAUDE_WRAPPER_URL" usage:"claude-wrapper base URL; empty keeps the direct claude exec"`
+
 	// Task content from agent pipeline. Required for a task-routed agent; a
 	// service agent has no task to run, so the requirement is enforced in Run
 	// where the agent shape is known.
@@ -288,15 +295,7 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 		)
 	}
 
-	provider := createAgentProvider(
-		a.ClaudeConfigDir,
-		a.AgentDir,
-		claudelib.ParseAllowedTools(a.AllowedToolsRaw),
-		a.AnthropicModel,
-		claudeEnv,
-		a.SessionID,
-		a.EnvContextRaw.Pairs(),
-	)
+	provider := a.newAgentProvider(claudeEnv)
 	agent, err := provider.Get(ctx, agentlib.TaskType(a.TaskType))
 	if err != nil {
 		jobMetrics.RecordRun(agentlib.AgentStatusFailed)
@@ -566,6 +565,39 @@ func buildHeartbeatPublisher(
 // createAgentProvider is the seam tests use to inject an agent provider.
 // Production uses factory.CreateAgentProvider.
 var createAgentProvider = factory.CreateAgentProvider
+
+// createWrapperAgentProvider is the wrapper-backed twin of createAgentProvider.
+// It is a separate seam so an unswitched task run keeps the direct-exec runner
+// and its tests unchanged.
+var createWrapperAgentProvider = factory.CreateWrapperAgentProvider
+
+// newAgentProvider selects the runner a task-mode run uses: the wrapper-backed
+// provider when a wrapper URL is configured, otherwise today's direct-exec one.
+// It is config-based wiring selection, which is the factory rule's permitted
+// case, and it lives on the application so main.go carries no branch at the
+// call site.
+func (a *application) newAgentProvider(claudeEnv map[string]string) agentlib.AgentProvider {
+	if a.ClaudeWrapperURL != "" {
+		return createWrapperAgentProvider(
+			a.ClaudeWrapperURL,
+			a.ClaudeConfigDir,
+			a.AgentDir,
+			claudelib.ParseAllowedTools(a.AllowedToolsRaw),
+			a.AnthropicModel,
+			claudeEnv,
+			a.EnvContextRaw.Pairs(),
+		)
+	}
+	return createAgentProvider(
+		a.ClaudeConfigDir,
+		a.AgentDir,
+		claudelib.ParseAllowedTools(a.AllowedToolsRaw),
+		a.AnthropicModel,
+		claudeEnv,
+		a.SessionID,
+		a.EnvContextRaw.Pairs(),
+	)
+}
 
 // inClusterNamespacePath is where the kubelet mounts the pod's own namespace — the
 // same service-account mount k8s_rest.InClusterConfig reads from. It is a var

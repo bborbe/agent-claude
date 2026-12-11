@@ -42,4 +42,39 @@ if [ -n "${GITHUB_APP_ID:-}" ] && [ -n "${GITHUB_APP_INSTALLATION_ID:-}" ] && [ 
 	rm -f /tmp/gh-token.err
 fi
 
+# ── pod-local claude-wrapper ─────────────────────────────────────────────────
+# When CLAUDE_WRAPPER_URL is set, the agent routes its task-mode Claude child
+# through a wrapper daemon instead of exec'ing `claude` itself. The daemon is
+# started here on loopback; CLAUDE_WRAPPER_URL must point at the same address
+# (CLAUDE_WRAPPER_LISTEN defaults to 127.0.0.1:18090).
+#
+# A wrapper that never becomes healthy aborts the container rather than starting
+# an agent whose every turn would fail against a dead daemon.
+if [ -n "${CLAUDE_WRAPPER_URL:-}" ]; then
+	listen="${CLAUDE_WRAPPER_LISTEN:-127.0.0.1:18090}"
+	state_dir="${CLAUDE_WRAPPER_STATE_DIR:-/tmp/claude-wrapper-state}"
+	mkdir -p "$state_dir"
+	# The Mac-fleet ticks (vault probe, flagged tick, fleet pusher) are opt-out and
+	# meaningless in a job pod; disabling them keeps the daemon to the one job
+	# this image needs — spawning and supervising the child.
+	/usr/local/bin/claude-wrapper \
+		-listen "$listen" \
+		-state-dir "$state_dir" \
+		-vault-probe-interval 0 \
+		-flagged-tick-interval 0 \
+		-fleet-pusher-interval 0 &
+	wrapper_pid=$!
+	i=0
+	until curl -fsS "http://${listen}/healthz" >/dev/null 2>&1; do
+		i=$((i + 1))
+		if [ "$i" -ge 100 ]; then
+			echo "entrypoint: claude-wrapper did not become healthy on ${listen}" >&2
+			kill "$wrapper_pid" 2>/dev/null || true
+			exit 1
+		fi
+		sleep 0.1
+	done
+	echo "entrypoint: claude-wrapper listening on ${listen}"
+fi
+
 exec /main "$@"

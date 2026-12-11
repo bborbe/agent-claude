@@ -203,3 +203,61 @@ func CreateAgentProvider(
 		agentlib.TaskTypeOAuthProbe:  livenessAgent,
 	})
 }
+
+// CreateWrapperClaudeRunner constructs a ClaudeRunner whose child is spawned and
+// supervised by the claude-wrapper daemon at wrapperURL instead of being exec'd
+// directly by this process.
+//
+// It is the migration seam for a job pod: the wrapper owns the child, so the
+// job's Claude session is wrapper-hosted and its state is readable from the
+// wrapper. The allowlist and model reach the child through the wrapper's spawn
+// options, so a switched job keeps today's `--allowedTools` + `dontAsk`
+// posture rather than silently running permissive.
+//
+// sessionID is not carried: the wrapper mints its own id, and a job's Claude
+// session is a fresh conversation. A caller that needs to resume an existing
+// conversation should not take this path.
+func CreateWrapperClaudeRunner(
+	wrapperURL string,
+	claudeConfigDir claudelib.ClaudeConfigDir,
+	agentDir claudelib.AgentDir,
+	allowedTools claudelib.AllowedTools,
+	model claudelib.ClaudeModel,
+	env map[string]string,
+) claudelib.ClaudeRunner {
+	return claudelib.NewWrapperClaudeRunner(wrapperURL, claudelib.ClaudeRunnerConfig{
+		ClaudeConfigDir:  claudeConfigDir,
+		AllowedTools:     allowedTools,
+		Model:            model,
+		WorkingDirectory: agentDir,
+		Env:              env,
+	})
+}
+
+// CreateWrapperAgentProvider is CreateAgentProvider's wrapper-backed twin: the
+// same dispatch table, with every agent sharing one wrapper-backed runner.
+func CreateWrapperAgentProvider(
+	wrapperURL string,
+	claudeConfigDir claudelib.ClaudeConfigDir,
+	agentDir claudelib.AgentDir,
+	allowedTools claudelib.AllowedTools,
+	model claudelib.ClaudeModel,
+	claudeEnv map[string]string,
+	envContext map[string]string,
+) agentlib.AgentProvider {
+	runner := CreateWrapperClaudeRunner(
+		wrapperURL,
+		claudeConfigDir,
+		agentDir,
+		allowedTools,
+		model,
+		claudeEnv,
+	)
+	domainAgent := CreateAgentFromRunner(runner, envContext)
+	livenessAgent := healthcheck.NewAgent(healthcheck.NewClaudeStep(runner))
+	return agentlib.NewAgentProvider(serviceName, map[agentlib.TaskType]*agentlib.Agent{
+		agentlib.TaskTypeLLM:         domainAgent,
+		agentlib.TaskTypeHealthcheck: livenessAgent,
+		agentlib.TaskTypeOAuthProbe:  livenessAgent,
+	})
+}

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+- feat: **a task-mode run can route its Claude child through a pod-local `claude-wrapper`.** `CLAUDE_WRAPPER_URL` selects a wrapper-backed `ClaudeRunner` (`factory.CreateWrapperAgentProvider`); empty keeps today's direct `claude` exec unchanged. The image now builds `claude-wrapper` at a pinned released tag, and `scripts/entrypoint.sh` starts it on loopback when the switch is set, aborting the container if it never becomes healthy. The child keeps its `--allowedTools` + `dontAsk` posture, carried through the wrapper's spawn options rather than silently running permissive. Change set: `main.go`, `pkg/factory/factory.go`, `Dockerfile`, `scripts/entrypoint.sh`, `CHANGELOG.md`. Task: 9c4e7a2b-3f61-4d08-b5a2-6e1f0c9d7a34
+
 ## v0.29.7
 
 - chore: update Go to 1.27.5 and github.com/bborbe/agent to v0.151.0, github.com/bborbe/argument/v2 to v2.13.15, github.com/bborbe/cqrs to v0.6.19, github.com/bborbe/errors to v1.7.2, github.com/bborbe/k8s to v1.17.1, github.com/bborbe/kafka to v1.30.6, github.com/bborbe/run to v1.13.1, github.com/bborbe/sentry to v1.11.3, github.com/bborbe/service to v1.12.3, github.com/bborbe/time to v1.27.31, github.com/bborbe/vault-cli to v0.209.0, github.com/onsi/ginkgo/v2 to v2.36.0, github.com/onsi/gomega to v1.45.0, k8s.io/api to v0.39.0-alpha.0, k8s.io/apimachinery to v0.39.0-alpha.0
