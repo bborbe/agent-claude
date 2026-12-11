@@ -105,6 +105,8 @@ the ConfigMap — granted in the config repo, not here.
 | `AGENT_DIR` | no | `agent` | Directory containing `.claude/CLAUDE.md` guardrails |
 | `CLAUDE_CONFIG_DIR` | no | — | Claude Code OAuth config directory (PVC mount) |
 | `CLAUDE_SESSION_ID` | no | — | Session id the executor injects; the Claude CLI adopts it. Unset means the CLI picks its own |
+| `CLAUDE_WRAPPER_URL` | no | — | Base URL of a pod-local `claude-wrapper` (e.g. `http://127.0.0.1:18090`). When set, a task-mode run routes its Claude child through the wrapper instead of exec'ing `claude` directly, so the session is wrapper-hosted. Empty keeps the direct exec. The image starts the daemon on the URL's own host:port, so the two cannot disagree |
+| `CLAUDE_WRAPPER_STATE_DIR` | no | `/tmp/claude-wrapper-state` | Where the in-pod wrapper keeps its state. Only read when `CLAUDE_WRAPPER_URL` is set |
 | `ENV_CONTEXT` | no | — | Comma-separated `KEY=VAL` pairs injected into the prompt |
 | `CLAUDE_ENV` | no | — | Comma-separated `KEY=VAL` pairs passed to the Claude CLI subprocess |
 | `POD_ATTENTION_STORE_URL` | no | — | Attention store base URL forwarded to the Claude CLI subprocess; omitted when unset |

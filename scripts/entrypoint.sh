@@ -45,13 +45,18 @@ fi
 # ── pod-local claude-wrapper ─────────────────────────────────────────────────
 # When CLAUDE_WRAPPER_URL is set, the agent routes its task-mode Claude child
 # through a wrapper daemon instead of exec'ing `claude` itself. The daemon is
-# started here on loopback; CLAUDE_WRAPPER_URL must point at the same address
-# (CLAUDE_WRAPPER_LISTEN defaults to 127.0.0.1:18090).
+# started here.
+#
+# ⚠️ The listen address is DERIVED from CLAUDE_WRAPPER_URL, never taken from a
+# second knob. Two independent values could disagree, and the failure is silent
+# in the worst place: the health gate would pass on the listen address while
+# every turn failed against the URL the agent actually dials.
 #
 # A wrapper that never becomes healthy aborts the container rather than starting
 # an agent whose every turn would fail against a dead daemon.
 if [ -n "${CLAUDE_WRAPPER_URL:-}" ]; then
-	listen="${CLAUDE_WRAPPER_LISTEN:-127.0.0.1:18090}"
+	listen="${CLAUDE_WRAPPER_URL#*://}"   # strip the scheme
+	listen="${listen%%/*}"                # strip any path
 	state_dir="${CLAUDE_WRAPPER_STATE_DIR:-/tmp/claude-wrapper-state}"
 	mkdir -p "$state_dir"
 	# The Mac-fleet ticks (vault probe, flagged tick, fleet pusher) are opt-out and

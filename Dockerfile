@@ -44,7 +44,8 @@ RUN set -eu; \
     grep -F '  claude-wrapper_linux_amd64.tar.gz' checksums.txt | sha256sum -c -; \
     mkdir -p /out; \
     tar -xzf claude-wrapper_linux_amd64.tar.gz -C /out claude-wrapper; \
-    test -x /out/claude-wrapper
+    test -x /out/claude-wrapper; \
+    /out/claude-wrapper -h 2>&1 | grep -q -- '-state-dir'
 CMD ["/bin/bash"]
 
 FROM ${DOCKER_REGISTRY}/alpine:3.23 AS alpine
