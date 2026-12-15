@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+- feat: add per-caller GitHub API counters (`github_api_calls_total` and `github_api_rate_limited_total`) counted at the `gh` exec boundary through a new python3 shim installed at `/usr/local/bin/gh` (stock binary at `/usr/local/bin/gh-real`), and new `SERVICE_NAME` / `CLUSTER` env vars stamped on the `service` and `cluster` labels.
+
 ## v0.30.0
 
 - feat: **a task-mode run can route its Claude child through a pod-local `claude-wrapper`.** `CLAUDE_WRAPPER_URL` selects a wrapper-backed `ClaudeRunner` (`factory.CreateWrapperAgentProvider`); empty keeps today's direct `claude` exec unchanged. The image now installs `claude-wrapper` from its pinned, checksum-verified release asset (it is no longer `go install`-able: the module moved to `bborbe/claude-supervisor`, whose zip the Go toolchain rejects), and `scripts/entrypoint.sh` starts it on loopback when the switch is set, aborting the container if it never becomes healthy. The child keeps its `--allowedTools` + `dontAsk` posture, carried through the wrapper's spawn options rather than silently running permissive. Change set: `main.go`, `main_internal_test.go`, `pkg/factory/factory.go`, `Dockerfile`, `scripts/entrypoint.sh`, `README.md`, `go.mod`, `go.sum`, `CHANGELOG.md`. Task: 9c4e7a2b-3f61-4d08-b5a2-6e1f0c9d7a34

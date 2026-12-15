@@ -43,6 +43,7 @@ import (
 
 	"github.com/bborbe/agent-claude/pkg/envbag"
 	"github.com/bborbe/agent-claude/pkg/factory"
+	"github.com/bborbe/agent-claude/pkg/githubapimetrics"
 	heartbeat "github.com/bborbe/agent-claude/pkg/heartbeat"
 	"github.com/bborbe/agent-claude/pkg/permission"
 )
@@ -178,6 +179,13 @@ type application struct {
 	// the startup log, and this value is a live credential.
 	GHToken string `required:"false" arg:"gh-token" env:"GH_TOKEN" usage:"GitHub CLI token forwarded to the Claude child" display:"length"`
 
+	// ServiceName is the workload name stamped on the github_api_* metric labels.
+	// Empty falls back to A2AAgentName, which a service agent already carries.
+	ServiceName string `required:"false" arg:"service-name" env:"SERVICE_NAME" usage:"Workload name stamped on the github_api_* metric labels; falls back to A2A_AGENT_NAME"`
+
+	// Cluster is the cluster name stamped on the github_api_* metric labels.
+	Cluster string `required:"false" arg:"cluster" env:"CLUSTER" usage:"Cluster name stamped on the github_api_* metric labels" default:"unknown"`
+
 	// Branch for Kafka result delivery
 	Branch base.Branch `required:"false" arg:"branch" env:"BRANCH" usage:"branch"`
 
@@ -232,6 +240,9 @@ type application struct {
 
 func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 	registry := prometheus.NewRegistry()
+	if err := registerGitHubAPIMetrics(ctx, registry, a.ServiceName, a.A2AAgentName, a.GitHubAppID, a.Cluster); err != nil {
+		return errors.Wrap(ctx, err, "register github api metrics")
+	}
 	jobMetrics := libmetrics.NewJobMetrics(registry, libtime.NewCurrentDateTime())
 	pusher := push.New(a.PushgatewayURL, libmetrics.BuildJobMetricsName(agentName)).
 		Grouping("agent", agentName).
@@ -305,6 +316,42 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 
 	result, err := agent.Run(ctx, a.Phase, a.TaskContent, deliverer)
 	return recordAgentResult(ctx, jobMetrics, start, result, err)
+}
+
+// registerGitHubAPIMetrics registers the gh-shim-backed GitHub API counters on
+// registry. The image is shared by agents with no GitHub App or no workload
+// name; those emit nothing rather than a series full of empty labels. The
+// service label comes from SERVICE_NAME and falls back to A2A_AGENT_NAME; the
+// credential label is the GitHub App id, never a token. The spool path is the
+// shim's fixed default because the Claude child's environment is a fixed
+// allowlist, so a pod-level override would never reach the shim.
+func registerGitHubAPIMetrics(
+	ctx context.Context,
+	registry prometheus.Registerer,
+	serviceName, a2aAgentName, appID, cluster string,
+) error {
+	service := serviceName
+	if service == "" {
+		service = a2aAgentName
+	}
+	if service == "" || appID == "" {
+		glog.V(2).Infof(
+			"github_api_* metrics not registered: service set=%t, app id set=%t",
+			service != "",
+			appID != "",
+		)
+		return nil
+	}
+	collector := githubapimetrics.NewCollector(
+		service,
+		appID,
+		cluster,
+		githubapimetrics.DefaultSpoolPath,
+	)
+	if err := registry.Register(collector); err != nil {
+		return errors.Wrap(ctx, err, "register github api metrics collector")
+	}
+	return nil
 }
 
 // recordAgentResult records the metrics for a finished agent run and reports the

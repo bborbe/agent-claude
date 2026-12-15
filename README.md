@@ -95,6 +95,8 @@ the ConfigMap — granted in the config repo, not here.
 | `INTERACTIVE_AUTH_TOKEN` | yes (when `AGENT_TYPE=service`) | — | Bearer token the interactive service requires on its gated routes; redacted from the startup log |
 | `A2A_PUBLIC_URL` | yes (when `AGENT_TYPE=service`) | — | Externally reachable A2A endpoint URL the Agent Card advertises; never derived from `LISTEN` |
 | `A2A_AGENT_NAME` | yes (when `AGENT_TYPE=service`) | — | Name the A2A Agent Card advertises for this agent |
+| `SERVICE_NAME` | no | — | Workload name stamped on the `github_api_*` metric labels; falls back to `A2A_AGENT_NAME` |
+| `CLUSTER` | no | `unknown` | Cluster name stamped on the `github_api_*` metric labels |
 | `AGENT_TYPE` | no | — | `service` for a long-running identity agent; empty for a task-routed one |
 | `LISTEN` | no | `:9090` | Readiness/metrics address (service agents only) |
 | `PROVIDER_BASE_URL` | no | — | Provider endpoint a service agent dials for readiness |
@@ -143,6 +145,18 @@ Tune `ALLOWED_TOOLS` per task shape (minimum viable set):
 | Code edit | `Read,Write,Edit,Grep,Glob,Bash(go:*),Bash(make:*)` |
 
 Prefer constrained `Bash(path:*)` forms over bare `Bash` to minimize shell attack surface.
+
+### GitHub API call counting
+
+Every `gh` invocation in the image passes through a Python shim installed at
+`/usr/local/bin/gh` (the stock binary lives beside it as `/usr/local/bin/gh-real`).
+Each API-spending invocation is counted as `github_api_calls_total` — one per
+`gh` invocation, not per HTTP round trip — with `service`, `credential`,
+`bucket` (`core`, `search` or `graphql`), `outcome` (`success` or `error`) and
+`cluster` labels; failed invocations whose stderr mentions a rate limit or HTTP
+429 also increment `github_api_rate_limited_total` with class `unclassified`.
+The `credential` label is the GitHub App id (`GITHUB_APP_ID`), never a token.
+Agents with neither a service name nor an App id emit no `github_api_*` series.
 
 ### Claude subprocess env allowlist
 
