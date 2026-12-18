@@ -32,6 +32,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/bborbe/agent-claude/pkg/heartbeat"
 )
@@ -1030,5 +1031,133 @@ var _ = Describe("buildHeartbeatPublisher", func() {
 
 		Expect(err).To(HaveOccurred())
 		Expect(publisher).To(BeNil())
+	})
+})
+
+var _ = Describe("github_api metrics registration", func() {
+	var ctx context.Context
+
+	BeforeEach(func() {
+		ctx = context.Background()
+		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+		os.Args = []string{"agent-claude"}
+	})
+
+	gather := func(registry *prometheus.Registry) map[string]*dto.MetricFamily {
+		families, err := registry.Gather()
+		Expect(err).NotTo(HaveOccurred())
+		result := make(map[string]*dto.MetricFamily, len(families))
+		for _, family := range families {
+			result[family.GetName()] = family
+		}
+		return result
+	}
+
+	labelsOf := func(metric *dto.Metric) map[string]string {
+		labels := map[string]string{}
+		for _, label := range metric.GetLabel() {
+			labels[label.GetName()] = label.GetValue()
+		}
+		return labels
+	}
+
+	It("registers the series with service name, App id and cluster labels", func() {
+		registry := prometheus.NewRegistry()
+		Expect(registerGitHubAPIMetrics(
+			ctx, registry, "svc-name", "a2a-name", "12345", "cluster-a",
+		)).To(Succeed())
+
+		families := gather(registry)
+		Expect(families).To(HaveKey("github_api_calls_total"))
+		Expect(families).To(HaveKey("github_api_rate_limited_total"))
+		for _, name := range []string{
+			"github_api_calls_total",
+			"github_api_rate_limited_total",
+		} {
+			for _, metric := range families[name].GetMetric() {
+				labels := labelsOf(metric)
+				Expect(labels["service"]).To(Equal("svc-name"))
+				Expect(labels["credential"]).To(Equal("12345"))
+				Expect(labels["cluster"]).To(Equal("cluster-a"))
+			}
+		}
+	})
+
+	It("falls back to A2A_AGENT_NAME when SERVICE_NAME is empty", func() {
+		registry := prometheus.NewRegistry()
+		Expect(registerGitHubAPIMetrics(
+			ctx, registry, "", "a2a-name", "12345", "cluster-a",
+		)).To(Succeed())
+
+		families := gather(registry)
+		Expect(families).To(HaveKey("github_api_calls_total"))
+		for _, metric := range families["github_api_calls_total"].GetMetric() {
+			Expect(labelsOf(metric)["service"]).To(Equal("a2a-name"))
+		}
+	})
+
+	It("registers nothing when no service name is available", func() {
+		registry := prometheus.NewRegistry()
+		Expect(registerGitHubAPIMetrics(
+			ctx, registry, "", "", "12345", "cluster-a",
+		)).To(Succeed())
+		Expect(gather(registry)).To(BeEmpty())
+	})
+
+	It("registers nothing when the App id is empty", func() {
+		registry := prometheus.NewRegistry()
+		Expect(registerGitHubAPIMetrics(
+			ctx, registry, "svc-name", "a2a-name", "", "cluster-a",
+		)).To(Succeed())
+		Expect(gather(registry)).To(BeEmpty())
+	})
+
+	It("binds SERVICE_NAME into the struct field", func() {
+		Expect(os.Setenv("SERVICE_NAME", "test-service-name")).To(Succeed())
+		DeferCleanup(func() { _ = os.Unsetenv("SERVICE_NAME") })
+		app := &application{}
+		Expect(argument.Parse(ctx, app)).To(Succeed())
+		Expect(app.ServiceName).To(Equal("test-service-name"))
+	})
+
+	It("binds CLUSTER into the struct field", func() {
+		Expect(os.Setenv("CLUSTER", "test-cluster")).To(Succeed())
+		DeferCleanup(func() { _ = os.Unsetenv("CLUSTER") })
+		app := &application{}
+		Expect(argument.Parse(ctx, app)).To(Succeed())
+		Expect(app.Cluster).To(Equal("test-cluster"))
+	})
+
+	It("defaults CLUSTER to unknown when unset", func() {
+		Expect(os.Unsetenv("CLUSTER")).To(Succeed())
+		app := &application{}
+		Expect(argument.Parse(ctx, app)).To(Succeed())
+		Expect(app.Cluster).To(Equal("unknown"))
+	})
+
+	It("stamps the credential label with the App id and never GH_TOKEN", func() {
+		Expect(os.Setenv("SERVICE_NAME", "svc")).To(Succeed())
+		DeferCleanup(func() { _ = os.Unsetenv("SERVICE_NAME") })
+		Expect(os.Setenv("GITHUB_APP_ID", "123")).To(Succeed())
+		DeferCleanup(func() { _ = os.Unsetenv("GITHUB_APP_ID") })
+		Expect(os.Setenv("GH_TOKEN", "secret-token-value")).To(Succeed())
+		DeferCleanup(func() { _ = os.Unsetenv("GH_TOKEN") })
+
+		app := &application{}
+		Expect(argument.Parse(ctx, app)).To(Succeed())
+
+		registry := prometheus.NewRegistry()
+		Expect(registerGitHubAPIMetrics(
+			ctx, registry, app.ServiceName, app.A2AAgentName, app.GitHubAppID, app.Cluster,
+		)).To(Succeed())
+
+		families := gather(registry)
+		Expect(families).To(HaveKey("github_api_calls_total"))
+		for _, metric := range families["github_api_calls_total"].GetMetric() {
+			labels := labelsOf(metric)
+			Expect(labels["credential"]).To(Equal("123"))
+			Expect(labels["credential"]).NotTo(Equal("secret-token-value"))
+			Expect(labels["service"]).To(Equal("svc"))
+		}
 	})
 })
