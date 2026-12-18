@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## Unreleased
+## v0.31.0
 
 - feat: add per-caller GitHub API counters (`github_api_calls_total` and `github_api_rate_limited_total`) counted at the `gh` exec boundary through a new python3 shim installed at `/usr/local/bin/gh` (stock binary at `/usr/local/bin/gh-real`), and new `SERVICE_NAME` / `CLUSTER` env vars stamped on the `service` and `cluster` labels.
 
