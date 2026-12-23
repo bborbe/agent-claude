@@ -96,7 +96,7 @@ vet:
 # `check:` list above — golangci-lint runs both. A standalone target dies on Go
 # 1.27.2 export data (version 5 > the maximum v1.20.0 errcheck can read), while
 # golangci-lint >= v2.14.0 bundles an errcheck that can. See
-# ~/Documents/workspaces/coding/docs/go-tools-versioning-guide.md.
+# $HOME/code/coding/docs/go-tools-versioning-guide.md.
 # The exclusions those targets carried are still applied: `-ignore '(Close|Write|Fprint)'`
 # by the `std-error-handling` preset in .golangci.yml's `exclusions.presets`, and
 # `-exclude=G104` is moot because no unchecked-error finding exists for gosec to raise.
