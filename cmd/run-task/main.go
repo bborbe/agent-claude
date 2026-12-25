@@ -22,7 +22,7 @@ import (
 	"github.com/bborbe/errors"
 	libsentry "github.com/bborbe/sentry"
 	"github.com/bborbe/service"
-	"github.com/bborbe/vault-cli/pkg/domain"
+	"github.com/bborbe/vault/pkg/domain"
 
 	"github.com/bborbe/agent-claude/pkg/envbag"
 	"github.com/bborbe/agent-claude/pkg/factory"
