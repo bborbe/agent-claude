@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## Unreleased
+## v0.31.5
 
 - chore: re-release so the release-triggered build ships both declared destinations at one tag under the watcher's BUILD_MAX_CONCURRENT=1 cap
 
