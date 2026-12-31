@@ -7,6 +7,7 @@ package githubapimetrics_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -366,12 +367,18 @@ exit 0
 
 	Context("retry side effects and output (SC2)", func() {
 		It("replays the identical stdin bytes to the second attempt", func() {
-			first := filepath.Join(tempDir, "first-stdin")
-			second := filepath.Join(tempDir, "second-stdin")
-			marker := filepath.Join(tempDir, "marker")
-			realBin := writeStub(
-				"gh-real",
-				fmt.Sprintf(`#!/bin/sh
+			cases := [][]string{
+				{"api", "-X", "GET", "--input", "-", "/repos/o/r/issues"},
+				{"pr", "edit", "1", "--body-file", "-"},
+				{"pr", "merge", "1", "--merge", "-F", "-"},
+			}
+			for index, args := range cases {
+				first := filepath.Join(tempDir, fmt.Sprintf("first-stdin-%d", index))
+				second := filepath.Join(tempDir, fmt.Sprintf("second-stdin-%d", index))
+				marker := filepath.Join(tempDir, fmt.Sprintf("marker-stdin-%d", index))
+				realBin := writeStub(
+					fmt.Sprintf("gh-real-stdin-%d", index),
+					fmt.Sprintf(`#!/bin/sh
 if [ -f %q ]; then
   cat > %q
   echo ok
@@ -382,20 +389,65 @@ cat > %q
 echo "HTTP 403: API rate limit exceeded (retry after 1ms)" >&2
 exit 1
 `, marker, second, marker, first),
+				)
+				stdin := "line one\nline two\n"
+				stdout, _, code := runShimWithStdin(
+					realBin, spoolPath, stdin, args...,
+				)
+				Expect(code).To(Equal(0))
+				Expect(stdout).To(Equal("ok\n"))
+				firstBytes, err := os.ReadFile(first)
+				Expect(err).NotTo(HaveOccurred())
+				secondBytes, err := os.ReadFile(second)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(string(firstBytes)).To(Equal(stdin))
+				Expect(string(secondBytes)).To(Equal(stdin))
+			}
+		})
+
+		It("leaves stdin for the caller when the command does not read it", func() {
+			out := filepath.Join(tempDir, "loop-args")
+			realBin := writeStub(
+				"gh-real",
+				fmt.Sprintf("#!/bin/sh\necho \"$@\" >> %q\necho ok\nexit 0\n", out),
 			)
-			stdin := "line one\nline two\n"
-			stdout, _, code := runShimWithStdin(
-				realBin, spoolPath, stdin,
-				"api", "-X", "GET", "--input", "-", "/repos/o/r/issues",
+			shimAbs, err := filepath.Abs(shimPath)
+			Expect(err).NotTo(HaveOccurred())
+			cmd := exec.Command(
+				"sh", "-c",
+				fmt.Sprintf(
+					`printf '1\n2\n3\n' | while read n; do python3 %q pr view "$n"; done`,
+					shimAbs,
+				),
 			)
-			Expect(code).To(Equal(0))
-			Expect(stdout).To(Equal("ok\n"))
-			firstBytes, err := os.ReadFile(first)
+			cmd.Env = shimEnv(realBin, spoolPath)
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			Expect(cmd.Run()).To(Succeed())
+			Expect(readSpool(out)).To(Equal("pr view 1\npr view 2\npr view 3\n"))
+			Expect(strings.Count(readSpool(spoolPath), "call core success\n")).To(Equal(3))
+		})
+
+		It("starts and finishes when stdin is an open pipe nobody closes", func() {
+			realBin := writeStub("gh-real", "#!/bin/sh\necho ok\nexit 0\n")
+			readEnd, writeEnd, err := os.Pipe()
 			Expect(err).NotTo(HaveOccurred())
-			secondBytes, err := os.ReadFile(second)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(string(firstBytes)).To(Equal(stdin))
-			Expect(string(secondBytes)).To(Equal(stdin))
+			DeferCleanup(func() {
+				_ = readEnd.Close()
+				_ = writeEnd.Close()
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "python3", shimPath, "pr", "view", "1")
+			cmd.Env = shimEnv(realBin, spoolPath)
+			cmd.Stdin = readEnd
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			Expect(cmd.Run()).To(Succeed())
+			Expect(stdout.String()).To(Equal("ok\n"))
+			Expect(readSpool(spoolPath)).To(Equal("call core success\n"))
 		})
 
 		It("does not mix a failed attempt's stdout into the successful output", func() {

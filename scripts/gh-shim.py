@@ -39,9 +39,10 @@ non-GET method and `gh api graphql`, because a multi-request CLI command may
 already have applied an earlier request before a later one hits the limit, so a
 second run can create a duplicate. Streaming commands (`gh run watch`,
 `gh pr checks --watch`) also run once and stream stdout through unbuffered, so
-live output keeps working; a retryable command's stdout and stdin are captured
-so a retry discards the failed attempt's output and replays the identical stdin
-bytes.
+live output keeps working; a retryable command's stdout is captured so a retry
+discards the failed attempt's output, and stdin is captured and replayed only
+when the arguments ask gh to read it (`--input -`, `--body-file -` / `-F -`, or
+a `gh api -F` field ending in `@-`), leaving stdin inherited otherwise.
 
 Retries are bounded by GH_RETRY_MAX_ATTEMPTS (3 total attempts: the initial call
 plus 2 retries) and GH_RETRY_MAX_WAIT_SECONDS (30 s; a single wait never exceeds
@@ -399,6 +400,63 @@ def _format_wait(seconds):
     return "%gms" % (seconds * 1000.0)
 
 
+def _reads_stdin(args):
+    """Return True only when the arguments tell gh to read stdin.
+
+    The stock gh leaves stdin alone otherwise, so reading it eagerly would eat a
+    caller's input: a `while read n; do gh pr view "$n"; done` loop would end
+    after the first item, and an open pipe nobody closes would block the shim
+    before gh starts. Read stdin only for the flags that mean stdin:
+    `--input -`, `--body-file -` / `-F -` (pr edit, pr merge, issue edit, ...),
+    and for `gh api` a `-F`/`--field` value ending in `@-`.
+    """
+    remaining = _strip_leading_global_flags(args)
+    if not remaining:
+        return False
+    if remaining[0] == "api":
+        return _api_reads_stdin(remaining[1:])
+    return _common_reads_stdin(remaining[1:])
+
+
+def _common_reads_stdin(args):
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in ("--input", "--body-file", "-F"):
+            if index + 1 < len(args) and args[index + 1] == "-":
+                return True
+            index += 2
+            continue
+        if arg in ("--input=-", "--body-file=-", "-F-"):
+            return True
+        index += 1
+    return False
+
+
+def _api_reads_stdin(args):
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--input":
+            if index + 1 < len(args) and args[index + 1] == "-":
+                return True
+            index += 2
+            continue
+        if arg == "--input=-":
+            return True
+        if arg in ("-F", "--field"):
+            if index + 1 < len(args) and args[index + 1].endswith("@-"):
+                return True
+            index += 2
+            continue
+        if arg.startswith("--field=") and arg.split("=", 1)[1].endswith("@-"):
+            return True
+        if arg.startswith("-F") and len(arg) > 2 and arg.endswith("@-"):
+            return True
+        index += 1
+    return False
+
+
 def _read_stdin_bytes():
     """Read stdin once so every retry sees the same bytes; None leaves it inherited."""
     stdin = sys.stdin
@@ -458,8 +516,8 @@ def _run_passthrough(real_bin, args, bucket, spool_path):
 
 
 def _run_retryable(real_bin, args, bucket, spool_path):
-    """Run a read-only command with the bounded rate-limit retry."""
-    stdin_bytes = _read_stdin_bytes()
+    """Run a retryable command with the bounded rate-limit retry."""
+    stdin_bytes = _read_stdin_bytes() if _reads_stdin(args) else None
     active = {"proc": None}
 
     def forward_signal(signum, _frame):

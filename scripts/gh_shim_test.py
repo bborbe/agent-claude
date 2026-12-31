@@ -151,5 +151,40 @@ class RetryRuleTest(unittest.TestCase):
         self.assertFalse(shim._is_retryable(["-R", "owner/repo", "pr", "comment", "1"]))
 
 
+class StdinDetectionTest(unittest.TestCase):
+    def test_reads_stdin_only_for_flags_that_mean_stdin(self):
+        for args in (
+            ["api", "--input", "-", "/repos/o/r/issues"],
+            ["api", "--input=-", "/repos/o/r/issues"],
+            ["api", "-X", "GET", "-F", "key=@-", "/repos/o/r/issues"],
+            ["api", "--field", "key=@-", "/repos/o/r/issues"],
+            ["api", "--field=key=@-", "/repos/o/r/issues"],
+            ["api", "-Fkey=@-", "/repos/o/r/issues"],
+            ["pr", "edit", "1", "--body-file", "-"],
+            ["pr", "edit", "1", "--body-file=-"],
+            ["pr", "edit", "1", "-F", "-"],
+            ["pr", "edit", "1", "-F-"],
+            ["pr", "merge", "1", "--merge", "-F", "-"],
+            ["issue", "edit", "1", "--body-file", "-"],
+            ["issue", "edit", "1", "-F", "-"],
+        ):
+            with self.subTest(args=args):
+                self.assertTrue(shim._reads_stdin(args))
+
+    def test_leaves_stdin_alone_when_no_flag_asks_for_it(self):
+        for args in (
+            ["pr", "view", "1"],
+            ["pr", "list"],
+            ["pr", "merge", "1", "--merge"],
+            ["api", "-X", "GET", "/repos/o/r/issues"],
+            ["api", "-F", "key=value", "/repos/o/r/issues"],
+            ["api", "-F", "key=@file", "/repos/o/r/issues"],
+            ["pr", "edit", "1", "--body-file", "body.txt"],
+            ["pr", "edit", "1", "-F", "body.txt"],
+        ):
+            with self.subTest(args=args):
+                self.assertFalse(shim._reads_stdin(args))
+
+
 if __name__ == "__main__":
     unittest.main()
