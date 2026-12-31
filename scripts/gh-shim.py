@@ -22,16 +22,26 @@ The bucket is derived from the subcommand arguments, never from a response
 header: `search`, `graphql` or `core`. A failed invocation whose stderr mentions
 a rate limit or HTTP 429 also records a `rate_limited` line.
 
-Retry rule: the shim retries a rate-limited invocation only when repeating it
-cannot repeat a side effect — read-only `gh` subcommands and `gh api` GET
-requests. Every state-changing command (`gh pr create`, `gh pr merge`,
-`gh pr comment`, ..., `gh api` POST/PATCH/PUT/DELETE, `gh api graphql`) runs
-exactly once, because a multi-request CLI command may already have applied an
-earlier request before a later one hits the limit, so a second run can create a
-duplicate. Streaming commands (`gh run watch`, `gh pr checks --watch`) also run
-once and stream stdout through unbuffered, so live output keeps working; a
-retryable command's stdout and stdin are captured so a retry discards the failed
-attempt's output and replays the identical stdin bytes.
+Retry rule: the shim retries a rate-limited invocation in two classes only:
+
+- read-only commands: read-only `gh` subcommands and `gh api` GET requests;
+- repeatable changes: commands that set a state rather than add something, so a
+  second run sets the same state or is a no-op — `gh pr merge` (gh skips the
+  merge on an already-merged PR and exits 0), `gh pr ready`, `gh pr close`,
+  `gh pr reopen`, `gh pr edit`, `gh issue edit`, `gh issue close`,
+  `gh issue reopen` — except `close`/`reopen` with a `--comment` flag, which
+  posts a comment before the state change and would duplicate it.
+
+Every other command runs exactly once: commands that add something
+(`gh pr create`, `gh pr comment`, `gh pr review`, `gh release create`/`upload`,
+`gh workflow run`, `gh run rerun`, `gh issue create`, ...), `gh api` with a
+non-GET method and `gh api graphql`, because a multi-request CLI command may
+already have applied an earlier request before a later one hits the limit, so a
+second run can create a duplicate. Streaming commands (`gh run watch`,
+`gh pr checks --watch`) also run once and stream stdout through unbuffered, so
+live output keeps working; a retryable command's stdout and stdin are captured
+so a retry discards the failed attempt's output and replays the identical stdin
+bytes.
 
 Retries are bounded by GH_RETRY_MAX_ATTEMPTS (3 total attempts: the initial call
 plus 2 retries) and GH_RETRY_MAX_WAIT_SECONDS (30 s; a single wait never exceeds
@@ -92,8 +102,7 @@ NON_API_AUTH_SUBCOMMANDS = frozenset(("setup-git", "login", "logout", "token"))
 
 RATE_LIMIT_PATTERNS = ("rate limit", "http 429", "status code 429")
 
-# Read-only subcommands by top-level command; anything else (pr create,
-# pr merge, pr comment, release create, run rerun, ...) is run exactly once.
+# Read-only subcommands by top-level command.
 READ_ONLY_ACTIONS = {
     "pr": frozenset(("list", "view", "status", "checks", "diff")),
     "issue": frozenset(("list", "view", "status")),
@@ -108,6 +117,17 @@ READ_ONLY_ACTIONS = {
     "variable": frozenset(("list",)),
     "project": frozenset(("list", "view", "field-list", "item-list")),
     "auth": frozenset(("status",)),
+}
+
+# State-setting subcommands by top-level command: a repeat sets the same state
+# or is a no-op (gh 2.103.0: pr merge on a MERGED PR skips the merge and exits 0;
+# pr ready on a ready PR, pr/issue close on a closed item, pr/issue reopen on an
+# open item print a warning and exit 0; pr/issue edit set the same fields).
+# close/reopen with --comment is excluded: the comment is posted before the
+# state change and a retry would duplicate it.
+REPEATABLE_ACTIONS = {
+    "pr": frozenset(("merge", "ready", "close", "reopen", "edit")),
+    "issue": frozenset(("edit", "close", "reopen")),
 }
 
 # Wait formats GitHub reports on gh's stderr, mirroring ghRetryAfterPattern and
@@ -248,8 +268,20 @@ def _api_is_retryable(args):
     return _api_method(args) == "GET"
 
 
+def _has_comment_flag(args):
+    """Return True when a close/reopen invocation carries a --comment flag."""
+    for arg in args:
+        if arg in ("-c", "--comment"):
+            return True
+        if arg.startswith("--comment="):
+            return True
+        if arg.startswith("-c") and len(arg) > 2 and not arg.startswith("--"):
+            return True
+    return False
+
+
 def _is_retryable(args):
-    """Return True only when repeating this invocation cannot repeat a side effect."""
+    """Return True when repeating this invocation cannot repeat a side effect."""
     remaining = _strip_leading_global_flags(args)
     if not remaining:
         return False
@@ -258,13 +290,20 @@ def _is_retryable(args):
         return True
     if subcommand == "api":
         return _api_is_retryable(remaining[1:])
-    allowed = READ_ONLY_ACTIONS.get(subcommand)
-    if not allowed or len(remaining) < 2 or remaining[1] not in allowed:
+    if len(remaining) < 2:
         return False
-    if subcommand == "pr" and remaining[1] == "checks":
-        if any(arg in ("--watch", "-w") for arg in remaining[2:]):
+    action = remaining[1]
+    rest = remaining[2:]
+    if action in READ_ONLY_ACTIONS.get(subcommand, ()):
+        if subcommand == "pr" and action == "checks":
+            if any(arg in ("--watch", "-w") for arg in rest):
+                return False
+        return True
+    if action in REPEATABLE_ACTIONS.get(subcommand, ()):
+        if action in ("close", "reopen") and _has_comment_flag(rest):
             return False
-    return True
+        return True
+    return False
 
 
 def _record(spool_path, line):

@@ -458,11 +458,12 @@ exit 0
 			Expect(readSpool(spoolPath)).To(Equal("call core error\n"))
 		})
 
-		It("runs a mutating multi-request command exactly once", func() {
+		It("runs a mutating command that adds something exactly once", func() {
 			cases := [][]string{
 				{"pr", "create", "--title", "t", "--body", "b"},
-				{"pr", "merge", "1", "--merge"},
 				{"pr", "comment", "1", "--body", "x"},
+				{"pr", "close", "1", "--comment", "Superseded by #2."},
+				{"issue", "close", "1", "--comment", "Done."},
 				{"api", "-X", "POST", "/repos/o/r/issues/1/comments", "-f", "body=x"},
 				{"api", "graphql", "-f", "query={viewer{login}}"},
 			}
@@ -487,6 +488,42 @@ exit 1
 				Expect(strings.Count(spoolContent, "call ")).To(Equal(1))
 				Expect(strings.Count(spoolContent, "rate_limited ")).To(Equal(1))
 				Expect(spoolContent).NotTo(ContainSubstring("retry "))
+			}
+		})
+
+		It("retries a repeatable state change after a rate limit", func() {
+			cases := [][]string{
+				{"pr", "merge", "1", "--merge", "--match-head-commit", "abc"},
+				{"pr", "ready", "1"},
+				{"pr", "close", "1"},
+				{"pr", "reopen", "1"},
+				{"pr", "edit", "1", "--title", "t"},
+				{"issue", "edit", "1", "--title", "t"},
+				{"issue", "close", "1"},
+				{"issue", "reopen", "1"},
+			}
+			for index, args := range cases {
+				attempts := filepath.Join(tempDir, fmt.Sprintf("attempts-repeatable-%d", index))
+				spool := filepath.Join(tempDir, fmt.Sprintf("spool-repeatable-%d.log", index))
+				marker := filepath.Join(tempDir, fmt.Sprintf("marker-repeatable-%d", index))
+				realBin := writeStub(
+					fmt.Sprintf("gh-real-repeatable-%d", index),
+					fmt.Sprintf(`#!/bin/sh
+echo x >> %q
+if [ ! -f %q ]; then
+  touch %q
+  echo "HTTP 403: API rate limit exceeded (retry after 1ms)" >&2
+  exit 1
+fi
+echo ok
+exit 0
+`, attempts, marker, marker),
+				)
+				stdout, _, code := runShim(realBin, spool, args...)
+				Expect(code).To(Equal(0))
+				Expect(stdout).To(Equal("ok\n"))
+				Expect(readSpool(attempts)).To(Equal("x\nx\n"))
+				Expect(readSpool(spool)).To(ContainSubstring("retry core 1ms\n"))
 			}
 		})
 

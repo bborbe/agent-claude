@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-- feat: retry a rate-limited read-only `gh` invocation in the shim with a bounded wait (3 attempts, 30 s cap, follows Retry-After / X-RateLimit-Reset, default 5 s), replaying stdin and discarding the failed attempt's output; mutating and streaming commands run once and each retry logs `retry <bucket> <wait>` to the spool
+- feat: retry a rate-limited `gh` invocation in the shim with a bounded wait (3 attempts, 30 s cap, follows Retry-After / X-RateLimit-Reset, default 5 s) for read-only commands and repeatable state changes (`gh pr merge`, `gh pr ready`, `gh pr close`, `gh pr reopen`, `gh pr edit`, `gh issue edit`/`close`/`reopen` without `--comment`), replaying stdin and discarding the failed attempt's output; commands that add something, `close`/`reopen` with `--comment`, `gh api` non-GET, graphql and streaming commands run once and each retry logs `retry <bucket> <wait>` to the spool
 
 ## v0.32.1
 

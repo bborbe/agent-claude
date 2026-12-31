@@ -88,16 +88,30 @@ class RetryRuleTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertTrue(shim._is_retryable(args))
 
+    def test_retries_repeatable_state_changes(self):
+        for args in (
+            ["pr", "merge", "1", "--merge"],
+            ["pr", "merge", "-R", "o/r", "1", "--merge", "--match-head-commit", "abc"],
+            ["pr", "ready", "1"],
+            ["pr", "close", "1"],
+            ["pr", "reopen", "1"],
+            ["pr", "edit", "1", "--title", "t"],
+            ["issue", "edit", "1", "--title", "t"],
+            ["issue", "close", "1"],
+            ["issue", "reopen", "1"],
+        ):
+            with self.subTest(args=args):
+                self.assertTrue(shim._is_retryable(args))
+
     def test_does_not_retry_mutating_commands(self):
         for args in (
             ["pr", "create", "--title", "t", "--body", "b"],
-            ["pr", "merge", "1", "--merge"],
             ["pr", "comment", "1", "--body", "x"],
-            ["pr", "edit", "1", "--title", "t"],
-            ["pr", "close", "1"],
+            ["pr", "review", "1", "--approve"],
             ["issue", "create", "--title", "t"],
             ["issue", "comment", "1", "--body", "x"],
             ["release", "create", "v1"],
+            ["release", "upload", "v1", "file"],
             ["run", "rerun", "1"],
             ["workflow", "run", "ci.yml"],
             ["repo", "create", "x"],
@@ -106,6 +120,18 @@ class RetryRuleTest(unittest.TestCase):
             ["api", "graphql", "-f", "query={viewer{login}}"],
             ["api", "--method=PATCH", "/repos/o/r/issues/1"],
             ["api", "-X", "DELETE", "/repos/o/r/issues/1"],
+        ):
+            with self.subTest(args=args):
+                self.assertFalse(shim._is_retryable(args))
+
+    def test_does_not_retry_close_or_reopen_with_a_comment(self):
+        for args in (
+            ["pr", "close", "1", "--comment", "Superseded by #2."],
+            ["pr", "close", "1", "-c", "Superseded by #2."],
+            ["pr", "reopen", "1", "--comment", "Reopening."],
+            ["issue", "close", "1", "--comment", "Done."],
+            ["issue", "reopen", "1", "-c", "Still open."],
+            ["issue", "close", "1", "--comment=Done."],
         ):
             with self.subTest(args=args):
                 self.assertFalse(shim._is_retryable(args))
@@ -121,7 +147,8 @@ class RetryRuleTest(unittest.TestCase):
 
     def test_global_flags_do_not_change_the_rule(self):
         self.assertTrue(shim._is_retryable(["-R", "owner/repo", "pr", "list"]))
-        self.assertFalse(shim._is_retryable(["-R", "owner/repo", "pr", "merge", "1"]))
+        self.assertTrue(shim._is_retryable(["-R", "owner/repo", "pr", "merge", "1"]))
+        self.assertFalse(shim._is_retryable(["-R", "owner/repo", "pr", "comment", "1"]))
 
 
 if __name__ == "__main__":

@@ -158,13 +158,17 @@ Each API-spending invocation is counted as `github_api_calls_total` — one per
 The `credential` label is the GitHub App id (`GITHUB_APP_ID`), never a token.
 Agents with neither a service name nor an App id emit no `github_api_*` series.
 
-A rate-limited invocation is retried only when repeating it cannot repeat a
-side effect: read-only `gh` subcommands and `gh api` GET requests are retried up
-to 3 attempts with a wait that follows a reported `Retry-After` /
-`X-RateLimit-Reset` time (capped at 30 s, default 5 s); state-changing commands
-(`gh pr create`, `gh pr merge`, `gh pr comment`, `gh api` POST/…, `gh api
-graphql`) and streaming commands (`gh run watch`, `gh pr checks --watch`) run
-exactly once. Each retry appends a `retry <bucket> <wait>` line to the spool.
+A rate-limited invocation is retried when repeating it cannot repeat a side
+effect: read-only `gh` subcommands and `gh api` GET requests, plus repeatable
+state changes (`gh pr merge`, `gh pr ready`, `gh pr close`, `gh pr reopen`,
+`gh pr edit`, `gh issue edit`, `gh issue close`, `gh issue reopen` — except
+`close`/`reopen` with `--comment`), up to 3 attempts with a wait that follows a
+reported `Retry-After` / `X-RateLimit-Reset` time (capped at 30 s, default 5 s).
+Commands that add something (`gh pr create`, `gh pr comment`, `gh pr review`,
+`gh release create`/`upload`, `gh workflow run`, `gh run rerun`, `gh api` POST/…,
+`gh api graphql`), `close`/`reopen` with `--comment`, and streaming commands
+(`gh run watch`, `gh pr checks --watch`) run exactly once. Each retry appends a
+`retry <bucket> <wait>` line to the spool.
 
 ### Claude subprocess env allowlist
 
