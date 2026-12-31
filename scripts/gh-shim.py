@@ -30,7 +30,9 @@ Retry rule: the shim retries a rate-limited invocation in two classes only:
   merge on an already-merged PR and exits 0), `gh pr ready`, `gh pr close`,
   `gh pr reopen`, `gh pr edit`, `gh issue edit`, `gh issue close`,
   `gh issue reopen` — except `close`/`reopen` with a `--comment` flag, which
-  posts a comment before the state change and would duplicate it.
+  posts a comment before the state change and would duplicate it, and
+  `pr merge`/`pr close` with `--delete-branch` (`-d`), where a retry on an
+  already-merged/closed PR exits 0 without deleting the branch.
 
 Every other command runs exactly once: commands that add something
 (`gh pr create`, `gh pr comment`, `gh pr review`, `gh release create`/`upload`,
@@ -42,7 +44,8 @@ second run can create a duplicate. Streaming commands (`gh run watch`,
 live output keeps working; a retryable command's stdout is captured so a retry
 discards the failed attempt's output, and stdin is captured and replayed only
 when the arguments ask gh to read it (`--input -`, `--body-file -` / `-F -`, or
-a `gh api -F` field ending in `@-`), leaving stdin inherited otherwise.
+a `gh api -F` field whose value is `@-` or `key=@-`), leaving stdin inherited
+otherwise.
 
 Retries are bounded by GH_RETRY_MAX_ATTEMPTS (3 total attempts: the initial call
 plus 2 retries) and GH_RETRY_MAX_WAIT_SECONDS (30 s; a single wait never exceeds
@@ -270,14 +273,42 @@ def _api_is_retryable(args):
 
 
 def _has_comment_flag(args):
-    """Return True when a close/reopen invocation carries a --comment flag."""
-    for arg in args:
-        if arg in ("-c", "--comment"):
+    """Return True when a close/reopen invocation carries a --comment flag.
+
+    Handles `--comment value`, `--comment=value`, `-c value`, `-cVALUE` and a
+    combined shorthand cluster such as `-dc value` (delete-branch + comment).
+    """
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in ("--comment", "-c"):
             return True
         if arg.startswith("--comment="):
             return True
-        if arg.startswith("-c") and len(arg) > 2 and not arg.startswith("--"):
+        if arg.startswith("-") and not arg.startswith("--") and len(arg) > 1:
+            cluster = arg[1:]
+            if "c" in cluster:
+                return True
+            if cluster in ("R", "r") and index + 1 < len(args):
+                index += 2
+                continue
+        if arg in ("-R", "--repo", "-r", "--reason", "--duplicate-of"):
+            index += 2
+            continue
+        index += 1
+    return False
+
+
+def _has_bool_flag(args, long_name, short_name):
+    """Return True when a boolean flag (long, short or combined shorthand) is set."""
+    for arg in args:
+        if arg == "--" + long_name or arg.startswith("--" + long_name + "="):
             return True
+        if arg == "-" + short_name:
+            return True
+        if arg.startswith("-") and not arg.startswith("--") and len(arg) > 1:
+            if short_name in arg[1:]:
+                return True
     return False
 
 
@@ -297,11 +328,25 @@ def _is_retryable(args):
     rest = remaining[2:]
     if action in READ_ONLY_ACTIONS.get(subcommand, ()):
         if subcommand == "pr" and action == "checks":
-            if any(arg in ("--watch", "-w") for arg in rest):
-                return False
+            for arg in rest:
+                if (
+                    arg in ("--watch", "-w")
+                    or arg.startswith("--watch=")
+                    or arg.startswith("-w=")
+                ):
+                    return False
         return True
     if action in REPEATABLE_ACTIONS.get(subcommand, ()):
         if action in ("close", "reopen") and _has_comment_flag(rest):
+            return False
+        # --delete-branch makes pr merge/close non-repeatable: a retry on an
+        # already-merged/closed PR exits 0 without deleting the branch, so the
+        # cleanup is silently skipped. Keep those invocations one-shot.
+        if (
+            subcommand == "pr"
+            and action in ("merge", "close")
+            and _has_bool_flag(rest, "delete-branch", "d")
+        ):
             return False
         return True
     return False
@@ -408,7 +453,7 @@ def _reads_stdin(args):
     after the first item, and an open pipe nobody closes would block the shim
     before gh starts. Read stdin only for the flags that mean stdin:
     `--input -`, `--body-file -` / `-F -` (pr edit, pr merge, issue edit, ...),
-    and for `gh api` a `-F`/`--field` value ending in `@-`.
+    and for `gh api` a `-F`/`--field` value that is exactly `@-` (or `key=@-`).
     """
     remaining = _strip_leading_global_flags(args)
     if not remaining:
@@ -427,10 +472,22 @@ def _common_reads_stdin(args):
                 return True
             index += 2
             continue
-        if arg in ("--input=-", "--body-file=-", "-F-"):
+        if arg in ("--input=-", "--body-file=-", "-F-", "-F=-"):
             return True
         index += 1
     return False
+
+
+def _field_value_reads_stdin(value):
+    """Return True when a gh api -F/--field value is `@-` or `key=@-`.
+
+    Only the value part after the first `=` counts, and it must be exactly
+    `@-`: a literal field value ending in `@-` (e.g. `key=foo@-`) does not read
+    stdin.
+    """
+    if "=" in value:
+        value = value.split("=", 1)[1]
+    return value == "@-"
 
 
 def _api_reads_stdin(args):
@@ -445,14 +502,18 @@ def _api_reads_stdin(args):
         if arg == "--input=-":
             return True
         if arg in ("-F", "--field"):
-            if index + 1 < len(args) and args[index + 1].endswith("@-"):
+            if index + 1 < len(args) and _field_value_reads_stdin(args[index + 1]):
                 return True
             index += 2
             continue
-        if arg.startswith("--field=") and arg.split("=", 1)[1].endswith("@-"):
+        if arg.startswith("--field=") and _field_value_reads_stdin(arg.split("=", 1)[1]):
             return True
-        if arg.startswith("-F") and len(arg) > 2 and arg.endswith("@-"):
-            return True
+        if arg.startswith("-F") and len(arg) > 2:
+            value = arg[2:]
+            if value.startswith("="):
+                value = value[1:]
+            if _field_value_reads_stdin(value):
+                return True
         index += 1
     return False
 

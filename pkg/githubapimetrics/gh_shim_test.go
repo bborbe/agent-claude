@@ -269,7 +269,7 @@ var _ = Describe("gh shim", func() {
 		})
 	})
 
-	Context("rate-limit retry (SC1)", func() {
+	Context("rate-limit retry", func() {
 		It(
 			"retries a rate-limited read-only call and returns the successful attempt's output",
 			func() {
@@ -365,7 +365,7 @@ exit 0
 		})
 	})
 
-	Context("retry side effects and output (SC2)", func() {
+	Context("retry side effects and output", func() {
 		It("replays the identical stdin bytes to the second attempt", func() {
 			cases := [][]string{
 				{"api", "-X", "GET", "--input", "-", "/repos/o/r/issues"},
@@ -515,6 +515,8 @@ exit 0
 				{"pr", "create", "--title", "t", "--body", "b"},
 				{"pr", "comment", "1", "--body", "x"},
 				{"pr", "close", "1", "--comment", "Superseded by #2."},
+				{"pr", "close", "1", "-dc", "Superseded by #2."},
+				{"pr", "merge", "1", "--merge", "--delete-branch"},
 				{"issue", "close", "1", "--comment", "Done."},
 				{"api", "-X", "POST", "/repos/o/r/issues/1/comments", "-f", "body=x"},
 				{"api", "graphql", "-f", "query={viewer{login}}"},
@@ -619,7 +621,7 @@ exit 1
 		})
 	})
 
-	Context("counters (SC3)", func() {
+	Context("counters", func() {
 		It(
 			"writes one call line per attempt and one rate_limited line per limited attempt on a retried call",
 			func() {

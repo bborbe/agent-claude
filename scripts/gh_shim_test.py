@@ -116,6 +116,9 @@ class RetryRuleTest(unittest.TestCase):
             ["workflow", "run", "ci.yml"],
             ["repo", "create", "x"],
             ["api", "-X", "POST", "/repos/o/r/issues/1/comments"],
+            ["api", "-XPOST", "/repos/o/r/issues/1/comments"],
+            ["api", "--method", "POST", "/repos/o/r/issues/1/comments"],
+            ["api", "-R", "o/r", "-X", "POST", "/repos/o/r/issues/1/comments"],
             ["api", "-f", "body=x", "/repos/o/r/issues/1/comments"],
             ["api", "graphql", "-f", "query={viewer{login}}"],
             ["api", "--method=PATCH", "/repos/o/r/issues/1"],
@@ -128,6 +131,8 @@ class RetryRuleTest(unittest.TestCase):
         for args in (
             ["pr", "close", "1", "--comment", "Superseded by #2."],
             ["pr", "close", "1", "-c", "Superseded by #2."],
+            ["pr", "close", "1", "-cSuperseded."],
+            ["pr", "close", "1", "-dc", "Superseded."],
             ["pr", "reopen", "1", "--comment", "Reopening."],
             ["issue", "close", "1", "--comment", "Done."],
             ["issue", "reopen", "1", "-c", "Still open."],
@@ -136,11 +141,31 @@ class RetryRuleTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertFalse(shim._is_retryable(args))
 
+    def test_does_not_retry_delete_branch_forms(self):
+        for args in (
+            ["pr", "merge", "1", "--merge", "--delete-branch"],
+            ["pr", "merge", "1", "--merge", "-d"],
+            ["pr", "close", "1", "--delete-branch"],
+            ["pr", "close", "1", "-d"],
+        ):
+            with self.subTest(args=args):
+                self.assertFalse(shim._is_retryable(args))
+
+    def test_retries_merge_without_delete_branch(self):
+        for args in (
+            ["pr", "merge", "-R", "o/r", "1", "--merge", "--match-head-commit", "abc"],
+            ["pr", "close", "1", "--reason", "completed"],
+        ):
+            with self.subTest(args=args):
+                self.assertTrue(shim._is_retryable(args))
+
     def test_does_not_retry_streaming_commands(self):
         for args in (
             ["run", "watch"],
             ["pr", "checks", "--watch"],
+            ["pr", "checks", "--watch=true"],
             ["pr", "checks", "-w"],
+            ["pr", "checks", "-w=true"],
         ):
             with self.subTest(args=args):
                 self.assertFalse(shim._is_retryable(args))
@@ -160,10 +185,13 @@ class StdinDetectionTest(unittest.TestCase):
             ["api", "--field", "key=@-", "/repos/o/r/issues"],
             ["api", "--field=key=@-", "/repos/o/r/issues"],
             ["api", "-Fkey=@-", "/repos/o/r/issues"],
+            ["api", "-F=key=@-", "/repos/o/r/issues"],
+            ["api", "-F", "@-", "/repos/o/r/issues"],
             ["pr", "edit", "1", "--body-file", "-"],
             ["pr", "edit", "1", "--body-file=-"],
             ["pr", "edit", "1", "-F", "-"],
             ["pr", "edit", "1", "-F-"],
+            ["pr", "edit", "1", "-F=-"],
             ["pr", "merge", "1", "--merge", "-F", "-"],
             ["issue", "edit", "1", "--body-file", "-"],
             ["issue", "edit", "1", "-F", "-"],
@@ -179,6 +207,7 @@ class StdinDetectionTest(unittest.TestCase):
             ["api", "-X", "GET", "/repos/o/r/issues"],
             ["api", "-F", "key=value", "/repos/o/r/issues"],
             ["api", "-F", "key=@file", "/repos/o/r/issues"],
+            ["api", "-F", "key=foo@-", "/repos/o/r/issues"],
             ["pr", "edit", "1", "--body-file", "body.txt"],
             ["pr", "edit", "1", "-F", "body.txt"],
         ):

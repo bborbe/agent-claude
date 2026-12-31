@@ -162,7 +162,8 @@ A rate-limited invocation is retried when repeating it cannot repeat a side
 effect: read-only `gh` subcommands and `gh api` GET requests, plus repeatable
 state changes (`gh pr merge`, `gh pr ready`, `gh pr close`, `gh pr reopen`,
 `gh pr edit`, `gh issue edit`, `gh issue close`, `gh issue reopen` — except
-`close`/`reopen` with `--comment`), up to 3 attempts with a wait that follows a
+`close`/`reopen` with `--comment` and `pr merge`/`pr close` with
+`--delete-branch`), up to 3 attempts with a wait that follows a
 reported `Retry-After` / `X-RateLimit-Reset` time (capped at 30 s, default 5 s).
 Commands that add something (`gh pr create`, `gh pr comment`, `gh pr review`,
 `gh release create`/`upload`, `gh workflow run`, `gh run rerun`, `gh api` POST/…,
