@@ -150,8 +150,9 @@ Prefer constrained `Bash(path:*)` forms over bare `Bash` to minimize shell attac
 
 Every `gh` invocation in the image passes through a Python shim installed at
 `/usr/local/bin/gh` (the stock binary lives beside it as `/usr/local/bin/gh-real`).
-Each API-spending invocation is counted as `github_api_calls_total` — one per
-`gh` invocation, not per HTTP round trip — with `service`, `credential`,
+Each API-spending attempt is counted as `github_api_calls_total` — one `call`
+line per attempt (a retried invocation records one per attempt), not per HTTP
+round trip — with `service`, `credential`,
 `bucket` (`core`, `search` or `graphql`), `outcome` (`success` or `error`) and
 `cluster` labels; failed invocations whose stderr mentions a rate limit or HTTP
 429 also increment `github_api_rate_limited_total` with class `unclassified`.
@@ -162,13 +163,14 @@ A rate-limited invocation is retried when repeating it cannot repeat a side
 effect: read-only `gh` subcommands and `gh api` GET requests, plus repeatable
 state changes (`gh pr merge`, `gh pr ready`, `gh pr close`, `gh pr reopen`,
 `gh pr edit`, `gh issue edit`, `gh issue close`, `gh issue reopen` — except
-`close`/`reopen` with `--comment` and `pr merge`/`pr close` with
-`--delete-branch`), up to 3 attempts with a wait that follows a
-reported `Retry-After` / `X-RateLimit-Reset` time (capped at 30 s, default 5 s).
-Commands that add something (`gh pr create`, `gh pr comment`, `gh pr review`,
-`gh release create`/`upload`, `gh workflow run`, `gh run rerun`, `gh api` POST/…,
-`gh api graphql`), `close`/`reopen` with `--comment`, and streaming commands
-(`gh run watch`, `gh pr checks --watch`) run exactly once. Each retry appends a
+`close`/`reopen` with `--comment`, `pr merge`/`pr close` with `--delete-branch`,
+and `edit` with `--add-reviewer`/`--add-assignee`), up to 3 attempts with a wait
+that follows a reported `Retry-After` / `X-RateLimit-Reset` time (capped at
+30 s, default 5 s). Commands that add something (`gh pr create`, `gh pr
+comment`, `gh pr review`, `gh release create`/`upload`, `gh workflow run`,
+`gh run rerun`, `gh api` POST/…, `gh api graphql`), the excluded flag forms, and
+streaming or large-output commands (`gh run watch`, `gh pr checks --watch`,
+`gh pr diff`, `gh run view --log`) run exactly once. Each retry appends a
 `retry <bucket> <wait>` line to the spool.
 
 ### Claude subprocess env allowlist

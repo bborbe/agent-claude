@@ -75,7 +75,6 @@ class RetryRuleTest(unittest.TestCase):
             ["pr", "list"],
             ["pr", "view", "1"],
             ["pr", "checks", "1"],
-            ["pr", "diff"],
             ["issue", "list"],
             ["run", "list"],
             ["run", "view", "1"],
@@ -147,6 +146,19 @@ class RetryRuleTest(unittest.TestCase):
             ["pr", "merge", "1", "--merge", "-d"],
             ["pr", "close", "1", "--delete-branch"],
             ["pr", "close", "1", "-d"],
+        ):
+            with self.subTest(args=args):
+                self.assertFalse(shim._is_retryable(args))
+
+    def test_does_not_retry_additive_edit_and_large_output_commands(self):
+        for args in (
+            ["pr", "edit", "1", "--add-reviewer", "alice"],
+            ["pr", "edit", "1", "--add-reviewer=alice"],
+            ["pr", "edit", "1", "--add-assignee", "bob"],
+            ["issue", "edit", "1", "--add-assignee", "bob"],
+            ["pr", "diff"],
+            ["run", "view", "1", "--log"],
+            ["run", "view", "1", "--log-failed"],
         ):
             with self.subTest(args=args):
                 self.assertFalse(shim._is_retryable(args))

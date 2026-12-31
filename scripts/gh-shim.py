@@ -30,9 +30,11 @@ Retry rule: the shim retries a rate-limited invocation in two classes only:
   merge on an already-merged PR and exits 0), `gh pr ready`, `gh pr close`,
   `gh pr reopen`, `gh pr edit`, `gh issue edit`, `gh issue close`,
   `gh issue reopen` — except `close`/`reopen` with a `--comment` flag, which
-  posts a comment before the state change and would duplicate it, and
+  posts a comment before the state change and would duplicate it,
   `pr merge`/`pr close` with `--delete-branch` (`-d`), where a retry on an
-  already-merged/closed PR exits 0 without deleting the branch.
+  already-merged/closed PR exits 0 without deleting the branch, and
+  `pr edit`/`issue edit` with `--add-reviewer`/`--add-assignee`, which add a
+  request/notification.
 
 Every other command runs exactly once: commands that add something
 (`gh pr create`, `gh pr comment`, `gh pr review`, `gh release create`/`upload`,
@@ -40,9 +42,10 @@ Every other command runs exactly once: commands that add something
 non-GET method and `gh api graphql`, because a multi-request CLI command may
 already have applied an earlier request before a later one hits the limit, so a
 second run can create a duplicate. Streaming commands (`gh run watch`,
-`gh pr checks --watch`) also run once and stream stdout through unbuffered, so
-live output keeps working; a retryable command's stdout is captured so a retry
-discards the failed attempt's output, and stdin is captured and replayed only
+`gh pr checks --watch`) and large-output read-only commands (`gh pr diff`,
+`gh run view --log`) also run once and stream stdout through unbuffered, so live
+output keeps working and memory stays bounded; a retryable command's stdout is
+captured so a retry discards the failed attempt's output, and stdin is captured and replayed only
 when the arguments ask gh to read it (`--input -`, `--body-file -` / `-F -`, or
 a `gh api -F` field whose value is `@-` or `key=@-`), leaving stdin inherited
 otherwise.
@@ -106,9 +109,10 @@ NON_API_AUTH_SUBCOMMANDS = frozenset(("setup-git", "login", "logout", "token"))
 
 RATE_LIMIT_PATTERNS = ("rate limit", "http 429", "status code 429")
 
-# Read-only subcommands by top-level command.
+# Read-only subcommands by top-level command. `pr diff` and `run view --log`
+# are excluded below as large-output commands that stream through unbuffered.
 READ_ONLY_ACTIONS = {
-    "pr": frozenset(("list", "view", "status", "checks", "diff")),
+    "pr": frozenset(("list", "view", "status", "checks")),
     "issue": frozenset(("list", "view", "status")),
     "run": frozenset(("list", "view")),
     "workflow": frozenset(("list", "view")),
@@ -299,6 +303,16 @@ def _has_comment_flag(args):
     return False
 
 
+def _has_additive_edit_flag(args):
+    """Return True for edit flags that add/notify rather than set state."""
+    for arg in args:
+        if arg in ("--add-reviewer", "--add-assignee"):
+            return True
+        if arg.startswith("--add-reviewer=") or arg.startswith("--add-assignee="):
+            return True
+    return False
+
+
 def _has_bool_flag(args, long_name, short_name):
     """Return True when a boolean flag (long, short or combined shorthand) is set."""
     for arg in args:
@@ -335,9 +349,19 @@ def _is_retryable(args):
                     or arg.startswith("-w=")
                 ):
                     return False
+        if subcommand == "run" and action == "view":
+            for arg in rest:
+                if (
+                    arg in ("--log", "--log-failed")
+                    or arg.startswith("--log=")
+                    or arg.startswith("--log-failed=")
+                ):
+                    return False
         return True
     if action in REPEATABLE_ACTIONS.get(subcommand, ()):
         if action in ("close", "reopen") and _has_comment_flag(rest):
+            return False
+        if action == "edit" and _has_additive_edit_flag(rest):
             return False
         # --delete-branch makes pr merge/close non-repeatable: a retry on an
         # already-merged/closed PR exits 0 without deleting the branch, so the
@@ -576,9 +600,20 @@ def _run_passthrough(real_bin, args, bucket, spool_path):
     return exit_code
 
 
+def _block_signals():
+    """Block SIGINT/SIGTERM across Popen + active['proc'] assignment; None if unsupported."""
+    if not hasattr(signal, "pthread_sigmask"):
+        return None
+    return signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGINT, signal.SIGTERM))
+
+
+def _restore_signals(mask):
+    if mask is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
 def _run_retryable(real_bin, args, bucket, spool_path):
     """Run a retryable command with the bounded rate-limit retry."""
-    stdin_bytes = _read_stdin_bytes() if _reads_stdin(args) else None
     active = {"proc": None}
 
     def forward_signal(signum, _frame):
@@ -591,14 +626,18 @@ def _run_retryable(real_bin, args, bucket, spool_path):
             return
         raise _SignalInterrupt(signum)
 
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, forward_signal)
-
     stdout_bytes = b""
     stderr_bytes = b""
     exit_code = 0
     try:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, forward_signal)
+        stdin_bytes = _read_stdin_bytes() if _reads_stdin(args) else None
         for attempt in range(1, GH_RETRY_MAX_ATTEMPTS + 1):
+            # Block SIGINT/SIGTERM across Popen and the active['proc'] assignment:
+            # a signal delivered between the fork and the assignment would raise
+            # _SignalInterrupt with the child already spawned and orphan it.
+            old_mask = _block_signals()
             try:
                 proc = subprocess.Popen(
                     [real_bin] + args,
@@ -606,10 +645,12 @@ def _run_retryable(real_bin, args, bucket, spool_path):
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                 )
+                active["proc"] = proc
             except OSError as exc:
                 sys.stderr.write("gh shim: cannot execute %s: %s\n" % (real_bin, exc))
                 return 127
-            active["proc"] = proc
+            finally:
+                _restore_signals(old_mask)
             out, err = proc.communicate(input=stdin_bytes)
             active["proc"] = None
             stdout_bytes = out or b""
