@@ -471,11 +471,10 @@ def _run_retryable(real_bin, args, bucket, spool_path):
             wait = _retry_wait(stderr_text)
             _record(spool_path, "retry %s %s\n" % (bucket, _format_wait(wait)))
             time.sleep(wait)
+        _write_bytes(sys.stdout, stdout_bytes)
+        _write_bytes(sys.stderr, stderr_bytes)
     except _SignalInterrupt as exc:
         return _exit_code(-exc.signum)
-
-    _write_bytes(sys.stdout, stdout_bytes)
-    _write_bytes(sys.stderr, stderr_bytes)
     return exit_code
 
 
