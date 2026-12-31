@@ -11,6 +11,7 @@ package githubapimetrics
 import (
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -168,22 +169,24 @@ func emptyCounts() *counts {
 	return result
 }
 
-// collector implements prometheus.Collector over the gh shim spool file.
-type collector struct {
+// Collector implements prometheus.Collector over the gh shim spool file.
+type Collector struct {
 	service         string
 	credential      string
 	cluster         string
 	spoolPath       string
 	callsDesc       *prometheus.Desc
 	rateLimitedDesc *prometheus.Desc
+	mu              sync.Mutex
+	baseline        *counts
 }
 
 // NewCollector returns a prometheus.Collector that reads the gh shim spool file
 // on every scrape and emits github_api_calls_total and
 // github_api_rate_limited_total labelled with the supplied service, credential
 // and cluster. The credential is the GitHub App id, never a token.
-func NewCollector(service, credential, cluster, spoolPath string) prometheus.Collector {
-	return &collector{
+func NewCollector(service, credential, cluster, spoolPath string) *Collector {
+	return &Collector{
 		service:    service,
 		credential: credential,
 		cluster:    cluster,
@@ -204,7 +207,7 @@ func NewCollector(service, credential, cluster, spoolPath string) prometheus.Col
 }
 
 // Describe sends the two metric descriptors to the supplied channel.
-func (c *collector) Describe(ch chan<- *prometheus.Desc) {
+func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.callsDesc
 	ch <- c.rateLimitedDesc
 }
@@ -212,8 +215,9 @@ func (c *collector) Describe(ch chan<- *prometheus.Desc) {
 // Collect reads the spool file and emits every bounded label combination,
 // including zero-valued series absent from the spool. The spool is append-only
 // and grows for the pod's lifetime; deleting it resets the counts.
-func (c *collector) Collect(ch chan<- prometheus.Metric) {
+func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	parsed := c.readCounts()
+	c.addBaseline(parsed)
 	for _, bucket := range buckets {
 		for _, outcome := range outcomes {
 			ch <- prometheus.MustNewConstMetric(
@@ -243,7 +247,7 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 // readCounts parses the spool file. A missing or unreadable file yields zero
 // counts; malformed or partial lines are ignored. Only complete newline-
 // terminated lines are parsed, so a partially written final line never counts.
-func (c *collector) readCounts() *counts {
+func (c *Collector) readCounts() *counts {
 	result := emptyCounts()
 	content, err := os.ReadFile(
 		c.spoolPath,

@@ -1063,9 +1063,10 @@ var _ = Describe("github_api metrics registration", func() {
 
 	It("registers the series with service name, App id and cluster labels", func() {
 		registry := prometheus.NewRegistry()
-		Expect(registerGitHubAPIMetrics(
+		_, err := registerGitHubAPIMetrics(
 			ctx, registry, "svc-name", "a2a-name", "12345", "cluster-a",
-		)).To(Succeed())
+		)
+		Expect(err).NotTo(HaveOccurred())
 
 		families := gather(registry)
 		Expect(families).To(HaveKey("github_api_calls_total"))
@@ -1085,9 +1086,10 @@ var _ = Describe("github_api metrics registration", func() {
 
 	It("falls back to A2A_AGENT_NAME when SERVICE_NAME is empty", func() {
 		registry := prometheus.NewRegistry()
-		Expect(registerGitHubAPIMetrics(
+		_, err := registerGitHubAPIMetrics(
 			ctx, registry, "", "a2a-name", "12345", "cluster-a",
-		)).To(Succeed())
+		)
+		Expect(err).NotTo(HaveOccurred())
 
 		families := gather(registry)
 		Expect(families).To(HaveKey("github_api_calls_total"))
@@ -1098,17 +1100,19 @@ var _ = Describe("github_api metrics registration", func() {
 
 	It("registers nothing when no service name is available", func() {
 		registry := prometheus.NewRegistry()
-		Expect(registerGitHubAPIMetrics(
+		_, err := registerGitHubAPIMetrics(
 			ctx, registry, "", "", "12345", "cluster-a",
-		)).To(Succeed())
+		)
+		Expect(err).NotTo(HaveOccurred())
 		Expect(gather(registry)).To(BeEmpty())
 	})
 
 	It("registers nothing when the App id is empty", func() {
 		registry := prometheus.NewRegistry()
-		Expect(registerGitHubAPIMetrics(
+		_, err := registerGitHubAPIMetrics(
 			ctx, registry, "svc-name", "a2a-name", "", "cluster-a",
-		)).To(Succeed())
+		)
+		Expect(err).NotTo(HaveOccurred())
 		Expect(gather(registry)).To(BeEmpty())
 	})
 
@@ -1147,9 +1151,10 @@ var _ = Describe("github_api metrics registration", func() {
 		Expect(argument.Parse(ctx, app)).To(Succeed())
 
 		registry := prometheus.NewRegistry()
-		Expect(registerGitHubAPIMetrics(
+		_, err := registerGitHubAPIMetrics(
 			ctx, registry, app.ServiceName, app.A2AAgentName, app.GitHubAppID, app.Cluster,
-		)).To(Succeed())
+		)
+		Expect(err).NotTo(HaveOccurred())
 
 		families := gather(registry)
 		Expect(families).To(HaveKey("github_api_calls_total"))
