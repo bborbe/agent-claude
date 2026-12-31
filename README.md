@@ -158,6 +158,14 @@ Each API-spending invocation is counted as `github_api_calls_total` — one per
 The `credential` label is the GitHub App id (`GITHUB_APP_ID`), never a token.
 Agents with neither a service name nor an App id emit no `github_api_*` series.
 
+A rate-limited invocation is retried only when repeating it cannot repeat a
+side effect: read-only `gh` subcommands and `gh api` GET requests are retried up
+to 3 attempts with a wait that follows a reported `Retry-After` /
+`X-RateLimit-Reset` time (capped at 30 s, default 5 s); state-changing commands
+(`gh pr create`, `gh pr merge`, `gh pr comment`, `gh api` POST/…, `gh api
+graphql`) and streaming commands (`gh run watch`, `gh pr checks --watch`) run
+exactly once. Each retry appends a `retry <bucket> <wait>` line to the spool.
+
 ### Claude subprocess env allowlist
 
 `lib/claude/claude-runner.go` strips pod env down to a safe allowlist (`HOME,PATH,USER,TZ,...`) before spawning `claude`. Custom env vars (API URLs, credentials) **must** be threaded explicitly via `ClaudeRunnerConfig.Env map[string]string` in `main.go`. Don't expect pod env to reach Claude by default. See `docs/` for precedent (trade-analysis commit `1ccfa674cf`).

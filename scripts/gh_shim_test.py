@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Hermetic unit tests for the gh shim's retry bounds, wait parsing and retry rule.
+
+Run: python3 -m unittest discover -s scripts -t scripts -p '*_test.py' -v
+"""
+
+import importlib.util
+import os
+import unittest
+
+SHIM_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gh-shim.py")
+
+
+def load_shim():
+    spec = importlib.util.spec_from_file_location("gh_shim", SHIM_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+shim = load_shim()
+
+
+class RetryBoundsTest(unittest.TestCase):
+    def test_attempt_and_wait_bounds_match_the_go_updater(self):
+        self.assertEqual(shim.GH_RETRY_MAX_ATTEMPTS, 3)
+        self.assertEqual(shim.GH_RETRY_MAX_WAIT_SECONDS, 30.0)
+        self.assertEqual(shim.GH_RETRY_DEFAULT_WAIT_SECONDS, 5.0)
+
+    def test_reported_retry_after_is_used(self):
+        self.assertEqual(shim._retry_wait("API rate limit exceeded (retry after 2s)", 0), 2.0)
+        self.assertEqual(shim._retry_wait("API rate limit exceeded (Retry-After: 7)", 0), 7.0)
+
+    def test_reported_wait_is_capped_at_the_maximum(self):
+        self.assertEqual(shim._retry_wait("API rate limit exceeded (retry after 10m)", 0), 30.0)
+
+    def test_reset_time_delta_is_used_and_capped(self):
+        now = 1_700_000_000.0
+        self.assertEqual(
+            shim._retry_wait(
+                "HTTP 403: API rate limit exceeded (X-RateLimit-Reset: %d)" % (now + 12),
+                now,
+            ),
+            12.0,
+        )
+        self.assertEqual(
+            shim._retry_wait(
+                "HTTP 403: API rate limit exceeded (X-RateLimit-Reset: %d)" % (now + 3600),
+                now,
+            ),
+            30.0,
+        )
+
+    def test_default_wait_when_no_wait_or_past_reset_is_reported(self):
+        self.assertEqual(shim._retry_wait("HTTP 429: Too Many Requests", 0), 5.0)
+        now = 1_700_000_000.0
+        self.assertEqual(
+            shim._retry_wait(
+                "HTTP 403: API rate limit exceeded (X-RateLimit-Reset: %d)" % (now - 5),
+                now,
+            ),
+            5.0,
+        )
+
+    def test_wait_format_names_the_wait(self):
+        self.assertEqual(shim._format_wait(1.0), "1s")
+        self.assertEqual(shim._format_wait(30.0), "30s")
+        self.assertEqual(shim._format_wait(0.001), "1ms")
+        self.assertEqual(shim._format_wait(0.5), "500ms")
+
+
+class RetryRuleTest(unittest.TestCase):
+    def test_retries_read_only_commands(self):
+        for args in (
+            ["pr", "list"],
+            ["pr", "view", "1"],
+            ["pr", "checks", "1"],
+            ["pr", "diff"],
+            ["issue", "list"],
+            ["run", "list"],
+            ["run", "view", "1"],
+            ["search", "issues", "--repo", "o/r"],
+            ["status"],
+            ["api", "/repos/o/r/issues"],
+            ["api", "-X", "GET", "/repos/o/r/issues"],
+            ["api", "--method=GET", "/search/issues"],
+        ):
+            with self.subTest(args=args):
+                self.assertTrue(shim._is_retryable(args))
+
+    def test_does_not_retry_mutating_commands(self):
+        for args in (
+            ["pr", "create", "--title", "t", "--body", "b"],
+            ["pr", "merge", "1", "--merge"],
+            ["pr", "comment", "1", "--body", "x"],
+            ["pr", "edit", "1", "--title", "t"],
+            ["pr", "close", "1"],
+            ["issue", "create", "--title", "t"],
+            ["issue", "comment", "1", "--body", "x"],
+            ["release", "create", "v1"],
+            ["run", "rerun", "1"],
+            ["workflow", "run", "ci.yml"],
+            ["repo", "create", "x"],
+            ["api", "-X", "POST", "/repos/o/r/issues/1/comments"],
+            ["api", "-f", "body=x", "/repos/o/r/issues/1/comments"],
+            ["api", "graphql", "-f", "query={viewer{login}}"],
+            ["api", "--method=PATCH", "/repos/o/r/issues/1"],
+            ["api", "-X", "DELETE", "/repos/o/r/issues/1"],
+        ):
+            with self.subTest(args=args):
+                self.assertFalse(shim._is_retryable(args))
+
+    def test_does_not_retry_streaming_commands(self):
+        for args in (
+            ["run", "watch"],
+            ["pr", "checks", "--watch"],
+            ["pr", "checks", "-w"],
+        ):
+            with self.subTest(args=args):
+                self.assertFalse(shim._is_retryable(args))
+
+    def test_global_flags_do_not_change_the_rule(self):
+        self.assertTrue(shim._is_retryable(["-R", "owner/repo", "pr", "list"]))
+        self.assertFalse(shim._is_retryable(["-R", "owner/repo", "pr", "merge", "1"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

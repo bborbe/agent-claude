@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+- feat: retry a rate-limited read-only `gh` invocation in the shim with a bounded wait (3 attempts, 30 s cap, follows Retry-After / X-RateLimit-Reset, default 5 s), replaying stdin and discarding the failed attempt's output; mutating and streaming commands run once and each retry logs `retry <bucket> <wait>` to the spool
+
 ## v0.32.1
 
 - fix: accumulate the previously pushed github_api_* counter values before the run-once Pushgateway push, so increase() counts each run instead of reading a flat series
