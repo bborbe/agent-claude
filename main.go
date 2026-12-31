@@ -240,7 +240,10 @@ type application struct {
 
 func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 	registry := prometheus.NewRegistry()
-	if err := registerGitHubAPIMetrics(ctx, registry, a.ServiceName, a.A2AAgentName, a.GitHubAppID, a.Cluster); err != nil {
+	githubAPICollector, err := registerGitHubAPIMetrics(
+		ctx, registry, a.ServiceName, a.A2AAgentName, a.GitHubAppID, a.Cluster,
+	)
+	if err != nil {
 		return errors.Wrap(ctx, err, "register github api metrics")
 	}
 	jobMetrics := libmetrics.NewJobMetrics(registry, libtime.NewCurrentDateTime())
@@ -248,13 +251,7 @@ func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 		Grouping("agent", agentName).
 		Grouping("task_type", a.TaskType).
 		Collector(registry)
-	defer func() {
-		if err := pusher.PushContext(ctx); err != nil {
-			glog.Warningf("prometheus push failed: %v", err)
-			return
-		}
-		glog.V(2).Infof("prometheus push completed")
-	}()
+	defer a.pushMetrics(ctx, pusher, githubAPICollector)
 	start := libtime.NewCurrentDateTime().Now().Time()
 
 	glog.V(2).Infof("agent-claude started phase=%s", a.Phase)
@@ -329,7 +326,7 @@ func registerGitHubAPIMetrics(
 	ctx context.Context,
 	registry prometheus.Registerer,
 	serviceName, a2aAgentName, appID, cluster string,
-) error {
+) (*githubapimetrics.Collector, error) {
 	service := serviceName
 	if service == "" {
 		service = a2aAgentName
@@ -340,7 +337,7 @@ func registerGitHubAPIMetrics(
 			service != "",
 			appID != "",
 		)
-		return nil
+		return nil, nil
 	}
 	collector := githubapimetrics.NewCollector(
 		service,
@@ -349,9 +346,42 @@ func registerGitHubAPIMetrics(
 		githubapimetrics.DefaultSpoolPath,
 	)
 	if err := registry.Register(collector); err != nil {
-		return errors.Wrap(ctx, err, "register github api metrics collector")
+		return nil, errors.Wrap(ctx, err, "register github api metrics collector")
 	}
-	return nil
+	return collector, nil
+}
+
+// pushMetrics accumulates the previous run's counter values into this run's
+// counters, then pushes the registry to the Pushgateway. The pushgateway
+// replaces the group's series on every push, so the read-back is what makes the
+// pushed value cumulative across runs and increase() count each run instead of
+// reading a flat series. A failed read-back is logged and the run still pushes
+// its own values.
+func (a *application) pushMetrics(
+	ctx context.Context,
+	pusher *push.Pusher,
+	collector *githubapimetrics.Collector,
+) {
+	if err := githubapimetrics.AccumulatePreviousCounters(
+		ctx, nil, a.PushgatewayURL, a.pushGroupLabels(), collector,
+	); err != nil {
+		glog.Warningf("accumulate previous github api counters failed: %v", err)
+	}
+	if err := pusher.PushContext(ctx); err != nil {
+		glog.Warningf("prometheus push failed: %v", err)
+		return
+	}
+	glog.V(2).Infof("prometheus push completed")
+}
+
+// pushGroupLabels returns the pushgateway grouping labels of this run's group,
+// used to read the previous run's counter values back before the push.
+func (a *application) pushGroupLabels() map[string]string {
+	return map[string]string{
+		"job":       libmetrics.BuildJobMetricsName(agentName),
+		"agent":     agentName,
+		"task_type": a.TaskType,
+	}
 }
 
 // recordAgentResult records the metrics for a finished agent run and reports the
