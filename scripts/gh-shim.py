@@ -11,7 +11,7 @@ Every API-spending invocation appends one line to a spool file (default
 Go binary reads that spool when `/metrics` is scraped or pushed:
 
   call <bucket> <success|error>
-  rate_limited <bucket> unclassified
+  rate_limited <bucket> <primary|secondary|unclassified>
 
 Non-API subcommands (`auth setup-git`, `config`, `help`, ...) write nothing.
 The bucket is derived from the subcommand arguments, never from a response
@@ -153,6 +153,23 @@ def _is_rate_limited(stderr_text):
     return any(pattern in lowered for pattern in RATE_LIMIT_PATTERNS)
 
 
+def _rate_limit_class(stderr_text):
+    """Classify the rate limit from the gh stderr text.
+
+    The shim sees only the CLI's stderr, not the HTTP response, so it applies
+    the same rule as bborbe/http ClassifyRateLimitResponse on the wording the
+    CLI prints: "secondary rate limit" names secondary limiting; "API rate
+    limit exceeded" names primary-quota exhaustion; anything else is
+    unclassified.
+    """
+    lowered = stderr_text.lower()
+    if "secondary rate limit" in lowered:
+        return "secondary"
+    if "api rate limit exceeded" in lowered:
+        return "primary"
+    return "unclassified"
+
+
 def main(args):
     real_bin = _resolve_real_bin()
     if not os.path.exists(real_bin):
@@ -200,7 +217,7 @@ def main(args):
     outcome = "success" if proc.returncode == 0 else "error"
     _record(spool_path, "call %s %s\n" % (bucket, outcome))
     if proc.returncode != 0 and _is_rate_limited(stderr_text):
-        _record(spool_path, "rate_limited %s unclassified\n" % bucket)
+        _record(spool_path, "rate_limited %s %s\n" % (bucket, _rate_limit_class(stderr_text)))
     return exit_code
 
 

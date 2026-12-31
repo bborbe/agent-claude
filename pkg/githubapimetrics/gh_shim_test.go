@@ -137,7 +137,19 @@ var _ = Describe("gh shim", func() {
 			Expect(stdout).To(BeEmpty())
 			Expect(stderr).To(ContainSubstring("API rate limit exceeded"))
 			Expect(readSpool(spoolPath)).To(Equal(
-				"call core error\nrate_limited core unclassified\n",
+				"call core error\nrate_limited core primary\n",
+			))
+		})
+
+		It("classifies a secondary rate limit from the stderr wording", func() {
+			realBin := writeStub(
+				"gh-real",
+				"#!/bin/sh\necho 'You have exceeded a secondary rate limit' >&2\nexit 1\n",
+			)
+			_, _, code := runShim(realBin, spoolPath, "pr", "list")
+			Expect(code).To(Equal(1))
+			Expect(readSpool(spoolPath)).To(Equal(
+				"call core error\nrate_limited core secondary\n",
 			))
 		})
 
