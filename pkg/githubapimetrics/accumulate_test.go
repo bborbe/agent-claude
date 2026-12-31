@@ -135,7 +135,7 @@ var _ = Describe("Previous counter accumulation", func() {
 				"bucket": "core", "outcome": "error",
 			})).To(Equal(3.0))
 			Expect(metricValueIn(families["github_api_rate_limited_total"], map[string]string{
-				"bucket": "core",
+				"bucket": "core", "class": "unclassified",
 			})).To(Equal(5.0))
 		},
 	)

@@ -18,7 +18,7 @@ import (
 
 const (
 	callsHelp = "Total GitHub API calls counted once per gh CLI invocation at the exec boundary, by service, credential, rate-limit bucket, outcome and cluster. The bucket is derived from the subcommand arguments (search, graphql or core), never from a response header; outcome is success for a zero exit code and error otherwise."
-	rateHelp  = "Total rate-limited GitHub API responses inferred from a failed gh CLI invocation, by service, credential, subcommand bucket, class and cluster; class is always unclassified until a classification rule exists."
+	rateHelp  = "Total rate-limited GitHub API responses inferred from a failed gh CLI invocation, by service, credential, subcommand bucket, class and cluster; class is primary, secondary or unclassified."
 )
 
 var _ = Describe("BucketForArgs", func() {
@@ -126,7 +126,7 @@ var _ = Describe("Collector", func() {
 		rateLimited := families["github_api_rate_limited_total"]
 		Expect(rateLimited.GetType()).To(Equal(dto.MetricType_COUNTER))
 		Expect(rateLimited.GetHelp()).To(Equal(rateHelp))
-		Expect(rateLimited.GetMetric()).To(HaveLen(3))
+		Expect(rateLimited.GetMetric()).To(HaveLen(9))
 		for _, metric := range rateLimited.GetMetric() {
 			names := make([]string, 0, len(metric.GetLabel()))
 			for _, label := range metric.GetLabel() {
@@ -150,9 +150,11 @@ var _ = Describe("Collector", func() {
 		}
 		rateLimited := families["github_api_rate_limited_total"]
 		for _, bucket := range []string{"core", "search", "graphql"} {
-			Expect(metricValue(rateLimited, map[string]string{
-				"bucket": bucket, "class": "unclassified",
-			})).To(Equal(0.0))
+			for _, class := range []string{"primary", "secondary", "unclassified"} {
+				Expect(metricValue(rateLimited, map[string]string{
+					"bucket": bucket, "class": class,
+				})).To(Equal(0.0))
+			}
 		}
 	})
 
@@ -197,6 +199,25 @@ var _ = Describe("Collector", func() {
 		}
 	})
 
+	It("labels a primary and a secondary rate limit under their class", func() {
+		Expect(os.WriteFile(spoolPath, []byte(
+			"rate_limited core primary\n"+
+				"rate_limited core secondary\n",
+		), 0o600)).To(Succeed())
+
+		families := gatherFamilies()
+		rateLimited := families["github_api_rate_limited_total"]
+		Expect(metricValue(rateLimited, map[string]string{
+			"bucket": "core", "class": "primary",
+		})).To(Equal(1.0))
+		Expect(metricValue(rateLimited, map[string]string{
+			"bucket": "core", "class": "secondary",
+		})).To(Equal(1.0))
+		Expect(metricValue(rateLimited, map[string]string{
+			"bucket": "core", "class": "unclassified",
+		})).To(Equal(0.0))
+	})
+
 	It("ignores malformed and unknown lines", func() {
 		Expect(os.WriteFile(spoolPath, []byte(
 			"garbage\n"+
@@ -219,9 +240,11 @@ var _ = Describe("Collector", func() {
 		}
 		rateLimited := families["github_api_rate_limited_total"]
 		for _, bucket := range []string{"core", "search", "graphql"} {
-			Expect(metricValue(rateLimited, map[string]string{
-				"bucket": bucket, "class": "unclassified",
-			})).To(Equal(0.0))
+			for _, class := range []string{"primary", "secondary", "unclassified"} {
+				Expect(metricValue(rateLimited, map[string]string{
+					"bucket": bucket, "class": class,
+				})).To(Equal(0.0))
+			}
 		}
 	})
 

@@ -134,7 +134,10 @@ func (c *Collector) AddPrevious(previous *PreviousCounters) {
 		if _, ok := baseline.rateLimited[v.Bucket]; !ok {
 			continue
 		}
-		baseline.rateLimited[v.Bucket] += int(v.Value)
+		if _, ok := baseline.rateLimited[v.Bucket][v.Class]; !ok {
+			continue
+		}
+		baseline.rateLimited[v.Bucket][v.Class] += int(v.Value)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -153,7 +156,9 @@ func (c *Collector) addBaseline(parsed *counts) {
 		for _, outcome := range outcomes {
 			parsed.calls[bucket][outcome] += baseline.calls[bucket][outcome]
 		}
-		parsed.rateLimited[bucket] += baseline.rateLimited[bucket]
+		for _, class := range classes {
+			parsed.rateLimited[bucket][class] += baseline.rateLimited[bucket][class]
+		}
 	}
 }
 

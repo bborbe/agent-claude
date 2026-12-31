@@ -27,7 +27,7 @@ const (
 	metricRateLimitedName = "github_api_rate_limited_total"
 
 	metricCallsHelp       = "Total GitHub API calls counted once per gh CLI invocation at the exec boundary, by service, credential, rate-limit bucket, outcome and cluster. The bucket is derived from the subcommand arguments (search, graphql or core), never from a response header; outcome is success for a zero exit code and error otherwise."
-	metricRateLimitedHelp = "Total rate-limited GitHub API responses inferred from a failed gh CLI invocation, by service, credential, subcommand bucket, class and cluster; class is always unclassified until a classification rule exists."
+	metricRateLimitedHelp = "Total rate-limited GitHub API responses inferred from a failed gh CLI invocation, by service, credential, subcommand bucket, class and cluster; class is primary, secondary or unclassified."
 
 	bucketCore    = "core"
 	bucketSearch  = "search"
@@ -36,6 +36,8 @@ const (
 	outcomeSuccess = "success"
 	outcomeError   = "error"
 
+	classPrimary      = "primary"
+	classSecondary    = "secondary"
 	classUnclassified = "unclassified"
 
 	recordKindCall        = "call"
@@ -47,6 +49,9 @@ var buckets = []string{bucketCore, bucketSearch, bucketGraphQL}
 
 // outcomes is the bounded set of call outcomes, in emission order.
 var outcomes = []string{outcomeSuccess, outcomeError}
+
+// classes is the bounded set of rate-limit classes, in emission order.
+var classes = []string{classPrimary, classSecondary, classUnclassified}
 
 // apiValueFlags are the `gh api` flags that consume the following token as
 // their value when locating the endpoint argument.
@@ -151,20 +156,23 @@ func classifyAPIArgs(args []string) string {
 
 type counts struct {
 	calls       map[string]map[string]int
-	rateLimited map[string]int
+	rateLimited map[string]map[string]int
 }
 
 func emptyCounts() *counts {
 	result := &counts{
 		calls:       make(map[string]map[string]int, len(buckets)),
-		rateLimited: make(map[string]int, len(buckets)),
+		rateLimited: make(map[string]map[string]int, len(buckets)),
 	}
 	for _, bucket := range buckets {
 		result.calls[bucket] = make(map[string]int, len(outcomes))
 		for _, outcome := range outcomes {
 			result.calls[bucket][outcome] = 0
 		}
-		result.rateLimited[bucket] = 0
+		result.rateLimited[bucket] = make(map[string]int, len(classes))
+		for _, class := range classes {
+			result.rateLimited[bucket][class] = 0
+		}
 	}
 	return result
 }
@@ -231,16 +239,18 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 				c.cluster,
 			)
 		}
-		ch <- prometheus.MustNewConstMetric(
-			c.rateLimitedDesc,
-			prometheus.CounterValue,
-			float64(parsed.rateLimited[bucket]),
-			c.service,
-			c.credential,
-			bucket,
-			classUnclassified,
-			c.cluster,
-		)
+		for _, class := range classes {
+			ch <- prometheus.MustNewConstMetric(
+				c.rateLimitedDesc,
+				prometheus.CounterValue,
+				float64(parsed.rateLimited[bucket][class]),
+				c.service,
+				c.credential,
+				bucket,
+				class,
+				c.cluster,
+			)
+		}
 	}
 }
 
@@ -285,9 +295,9 @@ func parseLine(result *counts, line string) {
 		if _, ok := result.rateLimited[fields[1]]; !ok {
 			return
 		}
-		if fields[2] != classUnclassified {
+		if _, ok := result.rateLimited[fields[1]][fields[2]]; !ok {
 			return
 		}
-		result.rateLimited[fields[1]]++
+		result.rateLimited[fields[1]][fields[2]]++
 	}
 }

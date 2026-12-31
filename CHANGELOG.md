@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - fix: accumulate the previously pushed github_api_* counter values before the run-once Pushgateway push, so increase() counts each run instead of reading a flat series
 
+## v0.32.0
+
+- feat: classify the rate-limit class from the `gh` stderr wording in the shim (`primary`, `secondary` or `unclassified`) and pre-initialise all three class label values on `github_api_rate_limited_total`
+
 ## v0.31.5
 
 - chore: re-release so the release-triggered build ships both declared destinations at one tag under the watcher's BUILD_MAX_CONCURRENT=1 cap
