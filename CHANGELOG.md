@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+- chore: update github.com/bborbe/argument/v2 to v2.13.16, github.com/bborbe/cqrs to v0.6.22, github.com/bborbe/errors to v1.7.5, github.com/bborbe/k8s to v1.17.3, github.com/bborbe/kafka to v1.31.1, github.com/bborbe/run to v1.13.4, github.com/bborbe/sentry to v1.11.5, github.com/bborbe/service to v1.12.6, github.com/bborbe/vault to v0.13.1, github.com/onsi/ginkgo/v2 to v2.41.1, github.com/onsi/gomega to v1.47.7, github.com/prometheus/common to v0.75.0
+
 ## v0.33.0
 
 - feat: retry a rate-limited `gh` invocation in the shim with a bounded wait (3 attempts, 30 s cap, follows Retry-After / X-RateLimit-Reset, default 5 s) for read-only commands and repeatable state changes (`gh pr merge`, `gh pr ready`, `gh pr close`, `gh pr reopen`, `gh pr edit`, `gh issue edit`/`close`/`reopen` without `--comment`, `pr merge`/`pr close` without `--delete-branch`, and `edit` without `--add-reviewer`/`--add-assignee`), replaying stdin only when the arguments ask for it and discarding the failed attempt's output; commands that add something, the excluded flag forms, `gh api` non-GET, graphql, streaming and large-output commands (`gh pr diff`, `gh run view --log`) run once and each retry logs `retry <bucket> <wait>` to the spool
